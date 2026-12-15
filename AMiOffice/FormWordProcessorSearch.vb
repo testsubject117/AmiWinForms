@@ -20,7 +20,13 @@ Public Class FormWordProcessorSearch
     Private _searchTerm As String = ""
 
     Public Sub New()
+        Me.New("Find Word Processor Text", "Please enter a word to look up:")
+    End Sub
+
+    Public Sub New(title As String, prompt As String)
         InitializeComponent()
+        Me.Text = title
+        lblPrompt.Text = prompt
         Me.KeyPreview = True
     End Sub
 

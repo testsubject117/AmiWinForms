@@ -8,13 +8,13 @@ Imports System.Windows.Forms
 ' Invoice Generator - Main Menu
 ' Legacy DOS: INVOICE.TXT (INVOICE.BAS) lines 920-1080
 ' Mirrors DOS splash screen: big title, next invoice #, printer toggle, separation instructions.
-' Enter = Create Invoice (not yet implemented)
+' Enter = Create Invoice
 ' P     = Toggle printer Texas/Lexmark
 ' Q     = Quit
 Public Class FormInvoiceMenu
     Inherits DosMenuFormBase
 
-    Private Const InvDataDir As String = "\\invoice\mainmenu\data"
+    Private Shared ReadOnly InvDataDir As String = LegacyDataPaths.BaseDataDir
     Private Const InvNumFile As String = "INVOICE.NUM"
     Private Const LexChkFile As String = "c:\LEXMARK.chk"
 
@@ -29,22 +29,21 @@ Public Class FormInvoiceMenu
 
         SetMenuTitle("INVOICE GENERATOR")
         ShowVersionInHeader = False
-        StretchButtonsToPanelWidth = True
+        StretchButtonsToPanelWidth = False
 
         flpLeft.Padding = New Padding(8, 0, 8, 0)
         flpLeft.AutoScroll = False
         flpRight.Visible = False
         flpRight.Enabled = False
 
-        ' Collapse right column so buttons fill full width
-        Me.Controls.OfType(Of TableLayoutPanel)().
-            Where(Function(t) t.ColumnCount = 2 AndAlso t.Controls.Contains(flpLeft)).
-            ToList().ForEach(Sub(t)
-                                 t.ColumnStyles(0).SizeType = SizeType.Percent
-                                 t.ColumnStyles(0).Width = 100.0F
-                                 t.ColumnStyles(1).SizeType = SizeType.Absolute
-                                 t.ColumnStyles(1).Width = 0.0F
-                             End Sub)
+        ' Collapse right column so buttons and DOS instruction lines use the full width.
+        Dim body = TryCast(flpLeft.Parent, TableLayoutPanel)
+        If body IsNot Nothing AndAlso body.ColumnCount = 2 Then
+            body.ColumnStyles(0).SizeType = SizeType.Percent
+            body.ColumnStyles(0).Width = 100.0F
+            body.ColumnStyles(1).SizeType = SizeType.Absolute
+            body.ColumnStyles(1).Width = 0.0F
+        End If
 
         Me.Width = 1024
         Me.Height = 720
@@ -106,10 +105,14 @@ Public Class FormInvoiceMenu
         ClearMenu()
         ' DOS line 950: [Enter] Create an Invoice
         AddMenuButton(flpLeft, "Enter", "Create an Invoice", Sub() LaunchCreate())
-        ' DOS: (P) Switch between Texas & Lexmark -- shows current printer state on the button
-        AddMenuButton(flpLeft, "P", "Switch Printer  [Current: " & _printer & "]", Sub() TogglePrinter())
+        ' DOS: (P) Switch between Texas & Lexmark.
+        AddMenuButton(flpLeft, "P", "Switch between Texas && Lexmark.", Sub() TogglePrinter())
         ' DOS line 1070: (Q) quit
         AddMenuButton(flpLeft, "Q", "Quit", Sub() Me.Close())
+
+        For Each button In flpLeft.Controls.OfType(Of Button)()
+            button.Width = Math.Max(450, CInt(Me.ClientSize.Width * 0.68))
+        Next
     End Sub
 
     ' -----------------------------------------------------------------------
@@ -130,7 +133,7 @@ Public Class FormInvoiceMenu
         }
         flpLeft.Controls.Add(spacer)
 
-        Dim panelW As Integer = If(flpLeft.Width > 100, flpLeft.Width - 20, 960)
+        Dim panelW As Integer = Math.Max(150, Me.ClientSize.Width - flpLeft.Padding.Horizontal - 32)
 
         ' Extra blank line to push separation block down (matches DOS spacing)
         Dim spacer2 As New Label() With {
@@ -155,22 +158,41 @@ Public Class FormInvoiceMenu
         }
         ' Position it: vertically aligned with the Enter button, right-aligned in form
         AddHandler Me.Shown, Sub(ss As Object, se As EventArgs)
-            Dim enterBtn As Control = flpLeft.Controls.OfType(Of Button)().FirstOrDefault()
-            Dim topY As Integer
-            If enterBtn IsNot Nothing Then
-                ' Convert button's position through the control hierarchy to form client coords
-                Dim screenPt = flpLeft.PointToScreen(New Point(0, enterBtn.Top))
-                Dim formPt = Me.PointToClient(screenPt)
-                topY = formPt.Y + (enterBtn.Height - lblFreeMem.Height) \ 2
-            Else
-                topY = 160
-            End If
-            lblFreeMem.Left = Me.ClientSize.Width - lblFreeMem.Width - 16
-            lblFreeMem.Top = topY
-            lblFreeMem.BringToFront()
-        End Sub
+                                 Dim enterBtn As Control = flpLeft.Controls.OfType(Of Button)().FirstOrDefault()
+                                 Dim topY As Integer
+                                 If enterBtn IsNot Nothing Then
+                                     ' Convert button's position through the control hierarchy to form client coords
+                                     Dim screenPt = flpLeft.PointToScreen(New Point(0, enterBtn.Top))
+                                     Dim formPt = Me.PointToClient(screenPt)
+                                     topY = formPt.Y + (enterBtn.Height - lblFreeMem.Height) \ 2
+                                 Else
+                                     topY = 160
+                                 End If
+                                 lblFreeMem.Left = Me.ClientSize.Width - lblFreeMem.Width - 16
+                                 lblFreeMem.Top = topY
+                                 lblFreeMem.BringToFront()
+                             End Sub
         Me.Controls.Add(lblFreeMem)
         lblFreeMem.BringToFront()
+
+        Dim lblCurrentPrinter As New Label() With {
+            .Text = "Current = " & _printer,
+            .ForeColor = Color.White, .BackColor = Color.Black,
+            .Font = mono, .AutoSize = True,
+            .UseMnemonic = False
+        }
+        AddHandler Me.Shown, Sub(ss As Object, se As EventArgs)
+                                 Dim printerButton As Control = flpLeft.Controls.OfType(Of Button)().Skip(1).FirstOrDefault()
+                                 If printerButton IsNot Nothing Then
+                                     Dim screenPt = flpLeft.PointToScreen(New Point(0, printerButton.Top))
+                                     Dim formPt = Me.PointToClient(screenPt)
+                                     lblCurrentPrinter.Left = (Me.ClientSize.Width - lblCurrentPrinter.Width) \ 2
+                                     lblCurrentPrinter.Top = formPt.Y + (printerButton.Height - lblCurrentPrinter.Height) \ 2
+                                     lblCurrentPrinter.BringToFront()
+                                 End If
+                             End Sub
+        Me.Controls.Add(lblCurrentPrinter)
+        lblCurrentPrinter.BringToFront()
 
         ' INVOICE SEPARATION header line
         ' Two blank lines above to match DOS spacing
@@ -232,7 +254,14 @@ Public Class FormInvoiceMenu
     ' -----------------------------------------------------------------------
 
     Private Sub LaunchCreate()
-        NotYet("Invoice Creation")
+        Using frm As New FormInvoiceCreate()
+            If frm.ShowDialog(Me) = DialogResult.OK Then
+                DosMessageBox.Show(Me,
+                    "Invoice setup, procedure, and pricing entry are complete. Invoice body entry is the next implementation stage." & Environment.NewLine &
+                    "No invoice records were changed.",
+                    "Invoice Generator", MessageBoxButtons.OK)
+            End If
+        End Using
     End Sub
 
     ' DOS lines 1051-1057: confirm then toggle printer and update LEXMARK.chk

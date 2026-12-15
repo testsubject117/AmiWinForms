@@ -5,13 +5,30 @@ Option Explicit On
 Imports System.IO
 
 Public NotInheritable Class LegacyDataPaths
+    Private Const DataDirEnvironmentVariable As String = "AMIOFFICE_DATA_DIR"
+    Private Const DefaultBaseDataDir As String = "\\192.168.1.120\MainMenu\Data"
+
     Private Sub New()
     End Sub
 
     ' NOTE: \\invoice resolves via hosts file on production machines.
     ' On dev machine with Tailscale active, use direct IP temporarily.
     ' TODO: Restore to \\invoice\MainMenu\Data before production deployment.
-    Public Shared ReadOnly Property BaseDataDir As String = "\\192.168.1.124\MainMenu\Data"
+    Public Shared ReadOnly Property BaseDataDir As String
+        Get
+            Dim configuredPath As String = Environment.GetEnvironmentVariable(DataDirEnvironmentVariable)
+            If String.IsNullOrWhiteSpace(configuredPath) Then
+                Return DefaultBaseDataDir
+            End If
+
+            configuredPath = configuredPath.Trim()
+            If Not Path.IsPathFullyQualified(configuredPath) Then
+                Throw New InvalidOperationException($"{DataDirEnvironmentVariable} must be a fully qualified path.")
+            End If
+
+            Return Path.GetFullPath(configuredPath)
+        End Get
+    End Property
     Public Shared ReadOnly Property WordDocDir As String = Path.Combine(BaseDataDir, "Word")
 
     ' Ed Dean's Personal Backup destination (Option Y)

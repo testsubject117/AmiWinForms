@@ -28,17 +28,22 @@ Public Class CompanyLookupService
 
         Dim lines() As String = File.ReadAllLines(_realNamePath)
 
-        For Each rawLine As String In lines
-            If rawLine Is Nothing Then Continue For
-
-            Dim line As String = rawLine.Trim()
-            If line = "" Then Continue For
+        Dim index As Integer = 0
+        While index < lines.Length
+            Dim line As String = CleanLegacyValue(lines(index))
+            index += 1
+            If line = "" Then Continue While
 
             Dim info As CompanyInfo = ParseRealNameLine(line)
+            If info Is Nothing AndAlso line.EndsWith(".PRC", StringComparison.OrdinalIgnoreCase) AndAlso index < lines.Length Then
+                Dim companyName As String = CleanLegacyValue(lines(index))
+                index += 1
+                If companyName <> "" Then info = CreateCompanyInfo(line, companyName)
+            End If
             If info IsNot Nothing Then
                 _items.Add(info)
             End If
-        Next
+        End While
     End Sub
 
     Public Function GetAllCompanies() As List(Of CompanyInfo)
@@ -122,21 +127,27 @@ Public Class CompanyLookupService
 
         If leftPart = "" Then Return Nothing
 
-        Dim prcName As String = leftPart
-        Dim code As String = prcName
+        Return CreateCompanyInfo(leftPart, rightPart.Trim(""""c))
+    End Function
 
+    Private Function CreateCompanyInfo(prcName As String, companyName As String) As CompanyInfo
+        Dim code As String = prcName.Trim().Trim(""""c)
         If code.EndsWith(".PRC", StringComparison.OrdinalIgnoreCase) Then
             code = code.Substring(0, code.Length - 4)
         End If
-
         code = NormalizeCompanyCode(code)
 
         Dim info As New CompanyInfo()
         info.CompanyCode = code
         info.PrcFileName = code & ".PRC"
-        info.CompanyName = rightPart
+        info.CompanyName = companyName
 
         Return info
+    End Function
+
+    Private Shared Function CleanLegacyValue(value As String) As String
+        If value Is Nothing Then Return ""
+        Return value.Trim().Trim(""""c)
     End Function
 
 End Class

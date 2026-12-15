@@ -110,21 +110,27 @@ Public NotInheritable Class InvoiceChkReader
                 rec.Amount = CDec(DecodeMbfSingle(buf, 9))
 
                 ' Legacy CO$ field (bytes 17-24)
-                rec.CompanyCode = Encoding.ASCII.GetString(buf, 17, 8).TrimEnd(ChrW(0), " "c)
+                rec.CompanyCode = NormalizeLegacyCompanyCode(Encoding.ASCII.GetString(buf, 17, 8))
 
                 ' Legacy FLAG$ field (byte 25)
                 Dim flagByte As Byte = buf(25)
                 If flagByte <> 0 AndAlso flagByte <> 32 Then
-                    rec.Flag = ChrW(flagByte).ToString().ToUpperInvariant()
+                    Dim candidate As String = ChrW(flagByte).ToString().ToUpperInvariant()
+                    Select Case candidate
+                        Case "J", "P", "C", "V", "E"
+                            rec.Flag = candidate
+                        Case Else
+                            rec.Flag = ""
+                    End Select
                 Else
                     rec.Flag = ""
                 End If
 
-                ' Practical existence heuristic:
-                ' if the addressed slot contains meaningful invoice payload, treat it as found.
-                ' This matches the working legacy slot-addressing behavior better than strict
-                ' validation against the decoded INUM$ field.
-                If rec.CompanyCode <> "" OrElse rec.Flag <> "" OrElse rec.Amount <> 0D OrElse advisoryInum <> 0.0F Then
+                ' DOS treats the record as existing when its stored record number matches the
+                ' addressed slot. Retain the payload fallback for live records whose MBF number
+                ' cannot be decoded reliably.
+                If Math.Abs(CDbl(advisoryInum) - CDbl(recordNumber)) < 0.5R OrElse
+                   rec.CompanyCode <> "" OrElse rec.Flag <> "" OrElse rec.Amount <> 0D Then
                     rec.IsFound = True
                 End If
             End Using
@@ -133,6 +139,22 @@ Public NotInheritable Class InvoiceChkReader
         End Try
 
         Return rec
+    End Function
+
+    Private Shared Function NormalizeLegacyCompanyCode(raw As String) As String
+        If raw Is Nothing Then Return ""
+
+        Dim s As String = raw.TrimEnd(ChrW(0), " "c)
+        If s = "" Then Return ""
+
+        Dim filtered As New StringBuilder()
+        For Each ch As Char In s
+            If Char.IsLetterOrDigit(ch) OrElse ch = "-"c OrElse ch = "_"c OrElse ch = "."c OrElse ch = "&"c OrElse ch = " "c Then
+                filtered.Append(ch)
+            End If
+        Next
+
+        Return filtered.ToString().Trim()
     End Function
 End Class
 

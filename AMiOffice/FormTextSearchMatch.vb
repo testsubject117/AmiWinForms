@@ -21,10 +21,17 @@ Public Class FormTextSearchMatch
     Private _continueSearch As Boolean = False
     Private _searchTerm As String = ""
     Private _flashState As Boolean = False
+    Private ReadOnly _highlightPositions As Integer()
 
-    Public Sub New(fileName As String, lineNumber As Integer, matchingLine As String, searchTerm As String)
+    Public Sub New(fileName As String, lineNumber As Integer, matchingLine As String, searchTerm As String,
+                   Optional highlightPositions As Integer() = Nothing)
         InitializeComponent()
         _searchTerm = searchTerm
+        _highlightPositions = highlightPositions
+        If _highlightPositions IsNot Nothing Then
+            txtMatchContent.WordWrap = False
+            txtMatchContent.ScrollBars = RichTextBoxScrollBars.Both
+        End If
         SetMatchData(fileName, lineNumber, matchingLine)
         Me.KeyPreview = True
     End Sub
@@ -116,7 +123,6 @@ Public Class FormTextSearchMatch
         flashTimer = New Timer() With {
             .Interval = 500
         }
-        AddHandler flashTimer.Tick, AddressOf flashTimer_Tick
 
         Me.AcceptButton = btnYes
         Me.CancelButton = btnNo
@@ -130,6 +136,13 @@ Public Class FormTextSearchMatch
 
         ' Set the matching line text
         txtMatchContent.Text = matchingLine
+
+        If _highlightPositions IsNot Nothing Then
+            _flashState = True
+            PaintDosMatch()
+            If _highlightPositions.Length > 0 Then flashTimer.Start()
+            Return
+        End If
 
         ' Highlight the search term in white
         HighlightSearchTerm()
@@ -168,7 +181,20 @@ Public Class FormTextSearchMatch
     End Sub
 
     Private Sub flashTimer_Tick(sender As Object, e As EventArgs) Handles flashTimer.Tick
-        ' Timer no longer needed, but keeping handler to avoid build errors
+        If _highlightPositions Is Nothing Then Return
+        _flashState = Not _flashState
+        PaintDosMatch()
+    End Sub
+
+    Private Sub PaintDosMatch()
+        Dim selectionStart As Integer = txtMatchContent.SelectionStart
+        Dim selectionLength As Integer = txtMatchContent.SelectionLength
+        For Each position As Integer In _highlightPositions
+            If position < 0 OrElse position >= txtMatchContent.TextLength Then Continue For
+            txtMatchContent.Select(position, 1)
+            txtMatchContent.SelectionColor = If(_flashState, Color.Yellow, Color.Black)
+        Next
+        txtMatchContent.Select(selectionStart, selectionLength)
     End Sub
 
     Private Sub btnYes_Click(sender As Object, e As EventArgs)

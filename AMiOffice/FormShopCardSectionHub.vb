@@ -3,6 +3,7 @@ Option Explicit On
 
 Imports System
 Imports System.Drawing
+Imports System.IO
 Imports System.Windows.Forms
 
 ''' <summary>
@@ -69,9 +70,7 @@ Public Class FormShopCardSectionHub
         AddMenuButton(p, "8", SectionLabel(8, "Qty to be Insp. / 100%"),
                       Sub() LaunchSection(8))
 
-        AddMenuButton(p, "L", "Look up Spec.", Sub()
-                                                   MessageBox.Show("Look up Spec — Not yet implemented.", "ShopCard", MessageBoxButtons.OK, MessageBoxIcon.Information)
-                                               End Sub)
+        AddMenuButton(p, "L", "Look up Spec.", Sub() LaunchSpecLookup())
 
         AddMenuButton(p, "S", "Serial Numbers or Anything in body of invoice",
                       Sub() LaunchSerialNumbers())
@@ -119,6 +118,53 @@ Public Class FormShopCardSectionHub
         If input IsNot Nothing Then
             _record.SerialNumbers = input
         End If
+    End Sub
+
+    Private Sub LaunchSpecLookup()
+        Using promptForm As New FormWordProcessorSearch("Look up Spec", "Please enter some of the part # to search for?")
+            If promptForm.ShowDialog(Me) <> DialogResult.OK Then Return
+
+            Dim searchTerm As String = promptForm.SearchTerm
+            Dim specIndexPath As String = Path.Combine(LegacyDataPaths.WordDocDir, "SPECINDX.DOC")
+            If Not File.Exists(specIndexPath) Then
+                MessageBox.Show("Spec index not found:" & Environment.NewLine & specIndexPath,
+                                "Look up Spec", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+
+            Try
+                Dim searchSvc As New WordProcessorSearchService(LegacyDataPaths.WordDocDir)
+                Using progressForm As New FormTextSearchProgress()
+                    progressForm.Show(Me)
+
+                    Dim matchCount As Integer = searchSvc.SearchFileInteractive(
+                        specIndexPath,
+                        "F:\WORD\SPECINDX.DOC",
+                        searchTerm,
+                        Sub(fileName)
+                            progressForm.AddSearchingFile(fileName)
+                        End Sub,
+                        Function(fileName, lineNumber, context) As Boolean
+                            progressForm.Hide()
+                            Using matchForm As New FormTextSearchMatch(fileName, lineNumber, context.Text, searchTerm, context.HighlightPositions)
+                                Dim result As DialogResult = matchForm.ShowDialog(Me)
+                                If result = DialogResult.Yes Then progressForm.Show()
+                                Return result = DialogResult.Yes
+                            End Using
+                        End Function)
+
+                    progressForm.Close()
+
+                    If matchCount = 0 Then
+                        MessageBox.Show("No matches found for: " & searchTerm,
+                                        "Look up Spec", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                    End If
+                End Using
+            Catch ex As Exception
+                MessageBox.Show("Spec lookup failed:" & Environment.NewLine & ex.Message,
+                                "Look up Spec", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            End Try
+        End Using
     End Sub
 
     Private Sub LaunchPrint()

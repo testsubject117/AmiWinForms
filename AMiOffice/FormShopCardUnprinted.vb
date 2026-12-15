@@ -4,6 +4,7 @@ Option Explicit On
 Imports System
 Imports System.IO
 Imports System.Drawing
+Imports System.Drawing.Printing
 Imports System.Windows.Forms
 Imports System.Linq
 Imports System.Threading
@@ -23,6 +24,14 @@ Public Class FormShopCardUnprinted
 
     ' -- UI -------------------------------------------------------------------
     Private _output As RichTextBox
+    Private _topBar As Label
+    Private _reportHeading As Label
+    Private _bottomBar As Label
+    Private _scanInput As TextBox
+    Private _printDocument As PrintDocument
+    Private _printRows As List(Of UnprintedCard)
+    Private _printRowIndex As Integer
+    Private _smallPrintMode As Boolean
 
     ' -- State ----------------------------------------------------------------
     Private _phase As ScanPhase = ScanPhase.Scanning
@@ -56,14 +65,28 @@ Public Class FormShopCardUnprinted
             .Dock = DockStyle.Fill,
             .BackColor = Color.Black,
             .ForeColor = Color.Yellow,
-            .Font = New Font("Courier New", 10, FontStyle.Regular),
+            .Font = New Font("Courier New", 10, FontStyle.Bold),
             .ReadOnly = True,
             .ScrollBars = RichTextBoxScrollBars.Vertical,
             .BorderStyle = BorderStyle.None,
             .WordWrap = False
         }
 
+        Dim dosCyan = Color.FromArgb(0, 170, 170)
+        _topBar = New Label() With {.Dock = DockStyle.Top, .Height = 20, .BackColor = dosCyan, .ForeColor = Color.Blue, .Font = New Font("Courier New", 11, FontStyle.Bold), .TextAlign = ContentAlignment.MiddleCenter, .Visible = False}
+        _reportHeading = New Label() With {.Dock = DockStyle.Top, .Height = 40, .BackColor = Color.DarkRed, .ForeColor = Color.Lime, .Font = New Font("Courier New", 10, FontStyle.Bold), .Padding = New Padding(3, 2, 0, 0), .Visible = False}
+        _bottomBar = New Label() With {.Dock = DockStyle.Bottom, .Height = 20, .BackColor = dosCyan, .ForeColor = Color.Blue, .Font = New Font("Courier New", 10, FontStyle.Regular), .Text = "Command: F3=Search  Space=Mark  ALT-P=Print marked  ALT-E=Small print  ESC=exit", .Visible = False}
+        _scanInput = New TextBox() With {.Visible = False, .BorderStyle = BorderStyle.None, .BackColor = dosCyan, .ForeColor = Color.Blue, .Font = New Font("Courier New", 10, FontStyle.Regular), .Location = New Point(58, Me.ClientSize.Height - 18), .Width = 260}
+        AddHandler _scanInput.KeyDown, AddressOf ScanInputKeyDown
+
+        _printDocument = New PrintDocument()
+        AddHandler _printDocument.PrintPage, AddressOf PrintPage
+
         Me.Controls.Add(_output)
+        Me.Controls.Add(_reportHeading)
+        Me.Controls.Add(_topBar)
+        Me.Controls.Add(_bottomBar)
+        Me.Controls.Add(_scanInput)
     End Sub
 
     ' -- Shown ----------------------------------------------------------------
@@ -80,6 +103,11 @@ Public Class FormShopCardUnprinted
 
     ' -- Keyboard -------------------------------------------------------------
     Protected Overrides Sub OnKeyDown(e As KeyEventArgs)
+        If _scanInput IsNot Nothing AndAlso _scanInput.Visible Then
+            MyBase.OnKeyDown(e)
+            Return
+        End If
+
         Select Case _phase
             Case ScanPhase.Scanning
                 If e.KeyCode = Keys.Q OrElse e.KeyCode = Keys.Escape Then
@@ -102,7 +130,19 @@ Public Class FormShopCardUnprinted
 
             Case ScanPhase.Viewing
                 Select Case e.KeyCode
-                    Case Keys.Q, Keys.Enter, Keys.Escape
+                    Case Keys.E
+                        If e.Alt Then ToggleSmallPrint()
+                    Case Keys.P
+                        If e.Alt Then PrintMarkedReport()
+                    Case Keys.F3
+                        SearchReport()
+                    Case Keys.Space
+                        ToggleMarkedCard()
+                    Case Keys.Up
+                        MoveReportSelection(-1)
+                    Case Keys.Down
+                        MoveReportSelection(1)
+                    Case Keys.Q, Keys.Escape
                         Me.DialogResult = DialogResult.OK
                         Me.Close()
                 End Select
@@ -114,6 +154,13 @@ Public Class FormShopCardUnprinted
     ' -- Phase 1: Scan (async so UI stays responsive) ------------------------
     Private Async Sub RunScanAsync()
         _phase = ScanPhase.Scanning
+        Me.BackColor = Color.Black
+        _output.BackColor = Color.Black
+        _output.ForeColor = Color.Yellow
+        _output.Font = New Font("Courier New", 10, FontStyle.Regular)
+        _topBar.Visible = False
+        _reportHeading.Visible = False
+        _bottomBar.Visible = False
         _cts = New CancellationTokenSource()
         Dim token As CancellationToken = _cts.Token
 
@@ -201,37 +248,176 @@ Public Class FormShopCardUnprinted
     ' -- Phase 2: Show list ---------------------------------------------------
     Private Sub ShowList(printFirst As Boolean)
         _phase = ScanPhase.Viewing
-
-        If printFirst Then
-            ' Printing NYI -- matches DOS fallthrough: shows list anyway
-            AppendLine("  (Printing not yet implemented -- showing view.)", Color.DarkGoldenrod)
-            AppendLine("", Color.Yellow)
-        End If
-
-        AppendLine("Shopcards that are older than 1 day and have Not been printed as invoices.", Color.White)
-        AppendLine("", Color.Yellow)
-
-        Const hdr As String = "Customer        Date      Crd# P.O. #               Part # / Name"
-        Const sep As String = "────────────────┬─────────┬────┬─────────────────────┬──────────────────────"
-        AppendLine(hdr, Color.Cyan)
-        AppendLine(sep, Color.DarkCyan)
-
+        _output.Clear()
+        Me.BackColor = Color.DarkRed
+        _output.BackColor = Color.DarkRed
+        _output.ForeColor = Color.Lime
+        _output.Font = New Font("Courier New", 10, FontStyle.Bold)
+        _output.Visible = True
+        AppendLine(New String("-"c, 104), Color.Lime)
+        AppendLine(ReportHeaderLine(), Color.Lime)
+        AppendLine(ReportSeparatorLine(), Color.Lime)
         For Each c In _results
-            Dim line As String = String.Format("{0,-16} {1,-9} {2,4} {3,-21} {4}",
-                Truncate(c.CustomerName, 16),
-                Truncate(c.EntryDate, 9),
-                Truncate(c.CardNumber, 4),
-                Truncate(c.PONumber, 21),
-                Truncate(c.PartNumberAndName, 22))
-            AppendLine(line, Color.Yellow)
+            Dim line = FormatReportLine(If(c.Marked, "X", " "), Truncate(c.CustomerName, 10).TrimEnd(), c.EntryDate, Truncate(c.CardNumber, 4).TrimEnd(), Truncate(c.PONumber, 19).TrimEnd(), c.Process)
+            AppendLine(line, Color.Lime)
         Next
-
-        AppendLine(sep, Color.DarkCyan)
-        AppendLine("", Color.Yellow)
-
-        AppendLine("", Color.Yellow)
-        AppendLine("  Press [Q] or [Enter] or [Esc] to return to menu.", Color.Yellow)
+        AppendLine(New String("-"c, 104), Color.Lime)
+        _topBar.Text = DateTime.Now.ToString("MM-dd-yy HH:mm") & " * SHPCARD2.TMP"
+        _reportHeading.Text = "Shopcards that are older than 1 day and have Not been printed as invoices." & vbCrLf &
+                              "Printed: " & DateTime.Now.ToString("MM-dd-yyyy")
+        _topBar.Visible = True
+        _reportHeading.Visible = True
+        _bottomBar.Visible = True
+        _scanInput.Location = New Point(58, _bottomBar.Top + 2)
+        _output.SelectionStart = 0
         _output.ScrollToCaret()
+        Me.Focus()
+
+        If printFirst Then PrintReport()
+    End Sub
+
+    Private Sub PrintReport()
+        _printRows = New List(Of UnprintedCard)(_results)
+        ShowPrintDialog()
+    End Sub
+
+    Private Sub ToggleSmallPrint()
+        _smallPrintMode = Not _smallPrintMode
+        _output.Font = New Font("Courier New", If(_smallPrintMode, 8.0F, 10.0F), FontStyle.Bold)
+        _topBar.Font = New Font("Courier New", If(_smallPrintMode, 9.0F, 11.0F), FontStyle.Bold)
+        _reportHeading.Font = New Font("Courier New", If(_smallPrintMode, 8.0F, 10.0F), FontStyle.Bold)
+        _bottomBar.Text = If(_smallPrintMode,
+                             "Command: F3=Search  Space=Mark  ALT-P=Print marked  ALT-E=Large print  ESC=exit",
+                             "Command: F3=Search  Space=Mark  ALT-P=Print marked  ALT-E=Small print  ESC=exit")
+    End Sub
+
+    Private Sub PrintMarkedReport()
+        _printRows = _results.Where(Function(card) card.Marked).ToList()
+        If _printRows.Count = 0 Then
+            System.Media.SystemSounds.Beep.Play()
+            Return
+        End If
+        ShowPrintDialog()
+    End Sub
+
+    Private Sub ShowPrintDialog()
+        _printRowIndex = 0
+        Using dialog As New PrintDialog() With {.Document = _printDocument, .UseEXDialog = True}
+            If dialog.ShowDialog(Me) = DialogResult.OK Then _printDocument.Print()
+        End Using
+    End Sub
+
+    Private Sub ToggleMarkedCard()
+        Dim cardIndex = GetSelectedCardIndex()
+        If cardIndex < 0 Then Return
+        _results(cardIndex).Marked = Not _results(cardIndex).Marked
+        RenderReport()
+        SelectReportCard(cardIndex)
+    End Sub
+
+    Private Sub MoveReportSelection(direction As Integer)
+        Dim current = GetSelectedCardIndex()
+        If current < 0 Then current = If(direction > 0, -1, _results.Count)
+        Dim target = Math.Max(0, Math.Min(_results.Count - 1, current + direction))
+        SelectReportCard(target)
+    End Sub
+
+    Private Function GetSelectedCardIndex() As Integer
+        Dim line = _output.GetLineFromCharIndex(_output.SelectionStart)
+        Dim cardIndex = line - 3
+        If cardIndex < 0 OrElse cardIndex >= _results.Count Then Return -1
+        Return cardIndex
+    End Function
+
+    Private Sub SelectReportCard(cardIndex As Integer)
+        If cardIndex < 0 OrElse cardIndex >= _results.Count Then Return
+        Dim position = _output.GetFirstCharIndexFromLine(cardIndex + 3)
+        If position < 0 Then Return
+        _output.Select(position, _output.Lines(cardIndex + 3).Length)
+        _output.ScrollToCaret()
+    End Sub
+
+    Private Sub RenderReport()
+        Dim position = _output.SelectionStart
+        _output.Clear()
+        AppendLine(New String("-"c, 104), Color.Lime)
+        AppendLine(ReportHeaderLine(), Color.Lime)
+        AppendLine(ReportSeparatorLine(), Color.Lime)
+        For Each c In _results
+            AppendLine(FormatReportLine(If(c.Marked, "X", " "), Truncate(c.CustomerName, 10).TrimEnd(), c.EntryDate, Truncate(c.CardNumber, 4).TrimEnd(), Truncate(c.PONumber, 19).TrimEnd(), c.Process), Color.Lime)
+        Next
+        AppendLine(New String("-"c, 104), Color.Lime)
+    End Sub
+
+    Private Function ReportHeaderLine() As String
+        Return FormatReportLine(" ", "Customer", "Date", "Crd#", "P.O. #", "PROCESS")
+    End Function
+
+    Private Function FormatReportLine(mark As String, customer As String, entryDate As String, cardNumber As String, poNumber As String, process As String) As String
+        Return String.Format("{0} |{1,-10}| {2,-10} | {3,-10} | {4,-19} | {5}", mark, customer, entryDate, cardNumber, poNumber, process)
+    End Function
+
+    Private Function ReportSeparatorLine() As String
+        Return String.Format("{0}+{1}+{2}+{3}+{4}+{5}", "--", New String("-"c, 10), New String("-"c, 12), New String("-"c, 12), New String("-"c, 21), New String("-"c, 45))
+    End Function
+
+    Private Sub SearchReport()
+        _bottomBar.Text = "Scan  >"
+        _scanInput.Text = ""
+        _scanInput.Visible = True
+        _scanInput.BringToFront()
+        _scanInput.Focus()
+    End Sub
+
+    Private Sub ScanInputKeyDown(sender As Object, e As KeyEventArgs)
+        If e.KeyCode = Keys.Escape Then
+            HideScanInput()
+            e.Handled = True
+            Return
+        End If
+        If e.KeyCode <> Keys.Enter Then Return
+
+        Dim text = _scanInput.Text.Trim()
+        HideScanInput()
+        If text = "" Then Return
+        For i As Integer = 0 To _results.Count - 1
+            Dim card = _results(i)
+            If (card.CustomerName & " " & card.EntryDate & " " & card.CardNumber & " " & card.PONumber & " " & card.Process).IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 Then
+                Dim position = _output.Find(card.CardNumber, RichTextBoxFinds.None)
+                If position >= 0 Then
+                    SelectReportCard(i)
+                End If
+                Return
+            End If
+        Next
+        MessageBox.Show("Text not found.", "Shopcards", MessageBoxButtons.OK, MessageBoxIcon.Information)
+    End Sub
+
+    Private Sub HideScanInput()
+        _scanInput.Visible = False
+        _bottomBar.Text = If(_smallPrintMode,
+                             "Command: F3=Search  Space=Mark  ALT-P=Print marked  ALT-E=Large print  ESC=exit",
+                             "Command: F3=Search  Space=Mark  ALT-P=Print marked  ALT-E=Small print  ESC=exit")
+        Me.Focus()
+    End Sub
+
+    Private Sub PrintPage(sender As Object, e As PrintPageEventArgs)
+        Dim font As New Font("Courier New", 10, FontStyle.Regular)
+        Dim boldFont As New Font("Courier New", 10, FontStyle.Bold)
+        Dim y As Single = e.MarginBounds.Top
+        Dim lineHeight As Single = font.GetHeight(e.Graphics) + 3
+        e.Graphics.DrawString("Shopcards that are older than 1 day and have not been printed as invoices.", boldFont, Brushes.Black, e.MarginBounds.Left, y)
+        y += lineHeight * 2
+        e.Graphics.DrawString(String.Format("{0,-10} {1,-9} {2,-5} {3,-17} {4}", "Customer", "Date", "Crd#", "P.O. #", "PROCESS"), boldFont, Brushes.Black, e.MarginBounds.Left, y)
+        y += lineHeight
+
+        While _printRowIndex < _printRows.Count AndAlso y + lineHeight <= e.MarginBounds.Bottom
+            Dim c = _printRows(_printRowIndex)
+            e.Graphics.DrawString(String.Format("{0,-10} {1,-9} {2,-5} {3,-17} {4}", Truncate(c.CustomerName, 10).TrimEnd(), c.EntryDate, c.CardNumber, Truncate(c.PONumber, 17).TrimEnd(), c.Process), font, Brushes.Black, e.MarginBounds.Left, y)
+            y += lineHeight
+            _printRowIndex += 1
+        End While
+        e.HasMorePages = _printRowIndex < _printRows.Count
     End Sub
 
     ' -- Read first few lines of a .CRD file ----------------------------------
@@ -260,9 +446,51 @@ Public Class FormShopCardUnprinted
             If lines.Length > 0 Then card.CustomerName = lines(0).Trim(""""c)
             If lines.Length > 1 Then card.PartNumberAndName = lines(1).Trim(""""c)
             If lines.Length > 2 Then card.PONumber = lines(2).Trim(""""c)
+            card.Process = ReadProcess(lines)
         Catch
         End Try
         Return card
+    End Function
+
+    Private Function ReadProcess(lines As String()) As String
+        Dim processes As New List(Of String)()
+        Dim index As Integer = 13
+        While index + 2 < lines.Length
+            Dim section As Integer
+            Dim field As Integer
+            If Not Integer.TryParse(lines(index).Trim(), section) OrElse Not Integer.TryParse(lines(index + 1).Trim(), field) Then Exit While
+            If section = -1 Then Exit While
+            Dim value = lines(index + 2).Trim().Trim(""""c)
+            Dim label = ProcessLabel(section, field, value)
+            If label <> "" AndAlso Not processes.Contains(label) Then processes.Add(label)
+            index += 3
+        End While
+        Return String.Join("/", processes)
+    End Function
+
+    Private Function ProcessLabel(section As Integer, field As Integer, value As String) As String
+        Select Case section
+            Case 1
+                Return If(value = "YES", New String() {"ETCH", "ALKALINE", "DESCALE", "GLASS BEAD", "POWDER BLAST", "ALUMINUM OXIDE", "STRIP COPPER", "DEGREASE", "CETYL"}.ElementAtOrDefault(field - 1), "")
+            Case 2
+                Select Case field
+                    Case 4 : Return "PASS"
+                    Case 14 : Return "SALT SPRAY"
+                    Case 19 : Return "HIGH HUMIDITY"
+                    Case Else : Return ""
+                End Select
+            Case 3
+                Return If(value = "YES", New String() {"CHEM FILM", "CLEAR", "GOLD", "", "", "ANODIZE"}.ElementAtOrDefault(field - 1), "")
+            Case 4
+                Return If(value = "YES", "MAG", "")
+            Case 5
+                Return If(value = "YES", "PENE", "")
+            Case 6
+                Return If(value = "YES", "DYE/STAMP", "")
+            Case 7
+                Return If(value = "YES", "CAD PLATE", "")
+            Case Else : Return ""
+        End Select
     End Function
 
     ' -- Helpers --------------------------------------------------------------
@@ -288,6 +516,8 @@ Public Class FormShopCardUnprinted
         Public Property EntryDate As String = ""
         Public Property PONumber As String = ""
         Public Property PartNumberAndName As String = ""
+        Public Property Process As String = ""
+        Public Property Marked As Boolean
     End Class
 
 End Class

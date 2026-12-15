@@ -15,6 +15,7 @@ Public Class ShopCardRecord
     Public Property NumberOfBoxes As String = ""       ' blank = none (only when weight = -1)
     Public Property NumberOfCrates As String = ""      ' blank = none (only when boxes entered)
     Public Property Weight As String = ""              ' blank = none (-2 entered)
+    Public Property QuantityAccepted As String = ""
     Public Property QuantityReceived As String = ""
     Public Property PartNumberAndName As String = ""   ' combined "777 TESTPART1 99" style
     Public Property JobRouteNumber As String = ""

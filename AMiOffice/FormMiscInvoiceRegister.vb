@@ -4,6 +4,7 @@ Option Explicit On
 Imports System
 Imports System.Drawing
 Imports System.Drawing.Printing
+Imports System.Globalization
 Imports System.IO
 Imports System.Linq
 Imports System.Windows.Forms
@@ -13,21 +14,23 @@ Imports System.Windows.Forms
 Public Class FormMiscInvoiceRegister
     Inherits Form
 
-    Private WithEvents btnLoad    As New Button()
-    Private WithEvents btnExport  As New Button()
-    Private WithEvents btnPrint   As New Button()
-    Private WithEvents btnClose   As New Button()
+    Private WithEvents btnLoad As New Button()
+    Private WithEvents btnExport As New Button()
+    Private WithEvents btnPrint As New Button()
+    Private WithEvents btnClose As New Button()
     Private _printRowIndex As Integer
-    Private WithEvents dtpFrom    As New DateTimePicker()
-    Private WithEvents dtpTo      As New DateTimePicker()
-    Private WithEvents grid       As New DataGridView()
-    Private WithEvents rbDetail   As New RadioButton()
+    Private WithEvents dtpFrom As New DateTimePicker()
+    Private WithEvents dtpTo As New DateTimePicker()
+    Private WithEvents grid As New DataGridView()
+    Private WithEvents rbDetail As New RadioButton()
     Private WithEvents rbCustomer As New RadioButton()
     Private WithEvents rbCustDetail As New RadioButton()
-    Private WithEvents rbYear     As New RadioButton()
-    Private lblStatus             As New Label()
+    Private WithEvents rbYear As New RadioButton()
+    Private lblStatus As New Label()
 
     Private _filtered As List(Of JournalEntryEx)
+    Private _customerNames As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+    Private _missingCustomerCodes As String() = {}
 
     Private Class JournalEntryEx
         Public Property Entry As JournalEntry
@@ -82,11 +85,13 @@ Public Class FormMiscInvoiceRegister
 
         lblStatus.Text = "Select date range and click Load."
         lblStatus.ForeColor = Color.Cyan : lblStatus.BackColor = Color.Black
-        lblStatus.AutoSize = True : lblStatus.Location = New Point(500, 84)
+        lblStatus.AutoSize = False : lblStatus.Location = New Point(12, 104)
+        lblStatus.Size = New Size(Me.ClientSize.Width - 24, 68)
+        lblStatus.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
 
         ConfigureGrid()
-        grid.Location = New Point(12, 110)
-        grid.Size = New Size(Me.ClientSize.Width - 24, Me.ClientSize.Height - 122)
+        grid.Location = New Point(12, 178)
+        grid.Size = New Size(Me.ClientSize.Width - 24, Me.ClientSize.Height - 190)
         grid.Anchor = AnchorStyles.Top Or AnchorStyles.Bottom Or AnchorStyles.Left Or AnchorStyles.Right
         SetDetailColumns()
 
@@ -150,43 +155,104 @@ Public Class FormMiscInvoiceRegister
 
     Private Sub SetDetailColumns()
         grid.Columns.Clear()
-        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colInvNum",   .HeaderText = "Invoice #",   .Width = 85})
-        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colDate",     .HeaderText = "Date",        .Width = 100})
-        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colCustomer", .HeaderText = "Customer",    .Width = 230})
-        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colPO",       .HeaderText = "PO #",        .Width = 110})
-        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colDesc",     .HeaderText = "Description", .Width = 220})
-        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colAmount",   .HeaderText = "Amount",      .Width = 110,
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colInvNum", .HeaderText = "Invoice #", .Width = 85})
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colDate", .HeaderText = "Date", .Width = 100})
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colCustomer", .HeaderText = "Customer Code", .Width = 120})
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colCustomerName", .HeaderText = "Customer Name", .Width = 210})
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colPO", .HeaderText = "PO #", .Width = 110})
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colDesc", .HeaderText = "Description", .Width = 190})
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colAmount", .HeaderText = "Amount", .Width = 110,
             .DefaultCellStyle = New DataGridViewCellStyle() With {.Alignment = DataGridViewContentAlignment.MiddleRight}})
     End Sub
 
-    Private Sub SetGroupColumns(groupHeader As String)
+    Private Sub SetGroupColumns(groupHeader As String, Optional includeCustomerName As Boolean = False)
         grid.Columns.Clear()
-        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colGroup", .HeaderText = groupHeader, .Width = 420})
-        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colCount", .HeaderText = "# Invoices", .Width = 100,
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colGroup", .HeaderText = groupHeader, .Width = If(includeCustomerName, 150, 420)})
+        If includeCustomerName Then
+            grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colCustomerName", .HeaderText = "Customer Name", .Width = 350})
+        End If
+        grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colCount", .HeaderText = "# Journal Rows", .Width = 130,
             .DefaultCellStyle = New DataGridViewCellStyle() With {.Alignment = DataGridViewContentAlignment.MiddleRight}})
         grid.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colTotal", .HeaderText = "Total Amount", .Width = 150,
             .DefaultCellStyle = New DataGridViewCellStyle() With {.Alignment = DataGridViewContentAlignment.MiddleRight}})
     End Sub
 
     Private Sub btnLoad_Click(sender As Object, e As EventArgs) Handles btnLoad.Click
+        ClearReport()
         Cursor = Cursors.WaitCursor
         Try
+            If dtpFrom.Value.Date > dtpTo.Value.Date Then Throw New ArgumentException("From must not be later than To.")
             lblStatus.Text = "Loading JOURNAL.CUR ..." : Application.DoEvents()
+            If Not File.Exists(LegacyDataPaths.JournalCur) Then Throw New FileNotFoundException("The journal is unavailable. Check the VM share.", LegacyDataPaths.JournalCur)
+            Dim namePath = Path.Combine(LegacyDataPaths.BaseDataDir, "REALNAME.DAT")
+            If Not File.Exists(namePath) Then Throw New FileNotFoundException("The customer-name lookup is unavailable.", namePath)
             Dim allRecords = JournalCurReader.ReadAllRecords(LegacyDataPaths.JournalCur)
-            Dim fromDate = dtpFrom.Value.Date : Dim toDate = dtpTo.Value.Date
-            _filtered = allRecords.
-                Select(Function(r) New JournalEntryEx With {.Entry = r, .ParsedDate = JournalCurReader.ParseDosDate(r.DateString)}).
-                Where(Function(x) x.ParsedDate >= fromDate AndAlso x.ParsedDate <= toDate).
-                OrderBy(Function(x) x.ParsedDate).ThenBy(Function(x) x.Entry.InvoiceNumber).ToList()
-            RefreshView()
-            btnExport.Enabled = _filtered.Count > 0
-            btnPrint.Enabled = _filtered.Count > 0
+            Dim names = New ActualCustomerNamesService(namePath).LoadEntries()
+            SetReportData(allRecords, names)
         Catch ex As Exception
+            ClearReport()
+            lblStatus.Text = "Load failed. No report is available for export."
             MessageBox.Show("Error loading: " & ex.Message, "Load Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
         Finally
             Cursor = Cursors.Default
         End Try
     End Sub
+
+    Private Sub ClearReport()
+        _filtered = Nothing
+        _customerNames.Clear()
+        _missingCustomerCodes = {}
+        grid.Rows.Clear()
+        btnExport.Enabled = False
+        btnPrint.Enabled = False
+    End Sub
+
+    Private Sub DateRangeChanged(sender As Object, e As EventArgs) Handles dtpFrom.ValueChanged, dtpTo.ValueChanged
+        ClearReport()
+        lblStatus.Text = "Select date range and click Load."
+    End Sub
+
+    Private Sub SetReportData(records As IEnumerable(Of JournalEntry), names As IEnumerable(Of ActualCustomerNamesService.ActualCustomerNameEntry))
+        ClearReport()
+        Dim fromDate = dtpFrom.Value.Date : Dim toDate = dtpTo.Value.Date
+        If fromDate > toDate Then Throw New ArgumentException("From must not be later than To.")
+        For Each g In names.Where(Function(n) Not String.IsNullOrWhiteSpace(n.CompanyCode)).
+            GroupBy(Function(n) Path.GetFileNameWithoutExtension(n.CompanyCode.Trim()), StringComparer.OrdinalIgnoreCase)
+            Dim actualNames = g.Select(Function(n) n.ActualName.Trim()).Where(Function(n) n <> "").Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+            If actualNames.Length = 1 Then _customerNames(g.Key) = actualNames(0)
+        Next
+        _filtered = records.
+            Select(Function(r) New JournalEntryEx With {.Entry = r, .ParsedDate = JournalCurReader.ParseDosDate(r.DateString)}).
+            Where(Function(x) x.ParsedDate >= fromDate AndAlso x.ParsedDate <= toDate).
+            OrderBy(Function(x) x.ParsedDate).ThenBy(Function(x) x.Entry.InvoiceNumber).ToList()
+        _missingCustomerCodes = _filtered.Select(Function(x) x.Entry.CustomerName.Trim()).
+            Where(Function(code) Not _customerNames.ContainsKey(code)).Distinct(StringComparer.OrdinalIgnoreCase).
+            OrderBy(Function(code) code, StringComparer.OrdinalIgnoreCase).ToArray()
+        RefreshView()
+        btnExport.Enabled = _filtered.Count > 0
+        btnPrint.Enabled = _filtered.Count > 0
+    End Sub
+
+    Private Function GetCustomerName(code As String) As String
+        Dim name As String = ""
+        _customerNames.TryGetValue(code.Trim(), name)
+        Return If(name, "")
+    End Function
+
+    Private Shared Function RoundedLineAmount(amount As Decimal) As Decimal
+        Return Decimal.Round(amount, 2, MidpointRounding.AwayFromZero)
+    End Function
+
+    Private Function ReportSummary() As String
+        If _filtered Is Nothing OrElse _filtered.Count = 0 Then Return "No journal rows in the selected date range."
+        Dim sourceTotal = _filtered.Sum(Function(x) x.Entry.Amount)
+        Dim roundedTotal = _filtered.Sum(Function(x) RoundedLineAmount(x.Entry.Amount))
+        Dim invoiceCount = _filtered.Select(Function(x) x.Entry.InvoiceNumber).Distinct().Count()
+        Dim missing = If(_missingCustomerCodes.Length = 0, "All customer codes mapped.",
+            $"Unmapped/conflicting customer codes ({_missingCustomerCodes.Length}): " & String.Join(", ", _missingCustomerCodes.Take(3)) & If(_missingCustomerCodes.Length > 3, " ...", ""))
+        Return $"{_filtered.Count:N0} journal rows | {invoiceCount:N0} distinct invoice numbers | Data: {_filtered.Min(Function(x) x.ParsedDate):MM/dd/yyyy} - {_filtered.Max(Function(x) x.ParsedDate):MM/dd/yyyy}" & vbCrLf &
+            $"Source total: {sourceTotal:C2} | Rounded detail sum: {roundedTotal:C2} | Rounding difference: {roundedTotal - RoundedLineAmount(sourceTotal):C2}" & vbCrLf & missing
+    End Function
 
     Private Sub RefreshView()
         If _filtered Is Nothing Then Return
@@ -199,6 +265,7 @@ Public Class FormMiscInvoiceRegister
         Else
             ShowDetail()
         End If
+        lblStatus.Text = ReportSummary()
     End Sub
 
     Private Sub ShowDetail()
@@ -206,15 +273,14 @@ Public Class FormMiscInvoiceRegister
         Dim total As Decimal = 0D
         For Each x In _filtered
             Dim r = x.Entry
-            grid.Rows.Add(r.InvoiceNumber.ToString(), r.DateString, r.CustomerName, r.PoNumber, r.ProcedureName, r.Amount.ToString("N2"))
+            grid.Rows.Add(r.InvoiceNumber.ToString(), r.DateString, r.CustomerName, GetCustomerName(r.CustomerName), r.PoNumber, r.ProcedureName, RoundedLineAmount(r.Amount).ToString("N2"))
             total += r.Amount
         Next
-        AddTotalRow(6, "GRAND TOTAL", "", "", "", _filtered.Count & " invoices", total)
-        lblStatus.Text = $"{_filtered.Count} invoices  |  Grand Total: {total:C}  |  {dtpFrom.Value:MM/dd/yyyy} – {dtpTo.Value:MM/dd/yyyy}"
+        AddTotalRow(7, "GRAND TOTAL", "", "", "", _filtered.Count & " journal rows", total)
     End Sub
 
     Private Sub ShowByCustomer()
-        SetGroupColumns("Customer")
+        SetGroupColumns("Customer Code", True)
         grid.Rows.Clear()
         Dim groups = _filtered.GroupBy(Function(x) x.Entry.CustomerName.Trim()).OrderBy(Function(g) g.Key).ToList()
         Dim grandTotal As Decimal = 0D
@@ -222,12 +288,11 @@ Public Class FormMiscInvoiceRegister
         For Each g In groups
             Dim amt = g.Sum(Function(x) x.Entry.Amount)
             Dim cnt = g.Count()
-            grid.Rows.Add(g.Key, cnt.ToString("N0"), amt.ToString("N2"))
+            grid.Rows.Add(g.Key, GetCustomerName(g.Key), cnt.ToString("N0"), amt.ToString("N2"))
             grandTotal += amt
             grandCount += cnt
         Next
-        AddTotalRow(3, "GRAND TOTAL", grandCount.ToString("N0"), grandTotal)
-        lblStatus.Text = $"{groups.Count} customers  |  {grandCount} invoices  |  Grand Total: {grandTotal:C}"
+        AddTotalRow(4, "GRAND TOTAL", grandCount.ToString("N0"), grandTotal)
     End Sub
 
     Private Sub ShowCustomerDetail()
@@ -251,7 +316,7 @@ Public Class FormMiscInvoiceRegister
                 Dim yhIdx = grid.Rows.Add()
                 Dim yhRow = grid.Rows(yhIdx)
                 yhRow.Tag = "yearband"
-                yhRow.Cells(3).Value = yg.Key.ToString()
+                yhRow.Cells("colPO").Value = yg.Key.ToString()
                 For Each c As DataGridViewCell In yhRow.Cells
                     c.Style.BackColor = Color.FromArgb(175, 175, 175)
                     c.Style.ForeColor = Color.FromArgb(0, 100, 0)
@@ -261,7 +326,7 @@ Public Class FormMiscInvoiceRegister
                 Dim yearTotal As Decimal = 0D
                 For Each x In yg.OrderBy(Function(e) e.ParsedDate)
                     Dim r = x.Entry
-                    grid.Rows.Add(r.InvoiceNumber.ToString(), r.DateString, r.CustomerName, r.PoNumber, r.ProcedureName, r.Amount.ToString("N2"))
+                    grid.Rows.Add(r.InvoiceNumber.ToString(), r.DateString, r.CustomerName, GetCustomerName(r.CustomerName), r.PoNumber, r.ProcedureName, RoundedLineAmount(r.Amount).ToString("N2"))
                     yearTotal += r.Amount
                     custTotal += r.Amount
                     grandTotal += r.Amount
@@ -269,20 +334,20 @@ Public Class FormMiscInvoiceRegister
                     grandCount += 1
                 Next
                 ' Year subtotal
-                AddSubtotalRow("    " & yg.Key.ToString() & " Subtotal", yg.Count() & " invoices", yearTotal, Color.FromArgb(15, 45, 45), Color.Cyan)
+                AddSubtotalRow("    " & yg.Key.ToString() & " Subtotal", yg.Count() & " journal rows", yearTotal, Color.FromArgb(15, 45, 45), Color.Cyan)
             Next
 
             ' ── Customer total ────────────────────────────────────────
-            AddSubtotalRow(cg.Key & "  —  Total", custCount & " invoices", custTotal, Color.FromArgb(40, 40, 40), Color.Yellow)
+            AddSubtotalRow(cg.Key & "  —  Total", custCount & " journal rows", custTotal, Color.FromArgb(40, 40, 40), Color.Yellow)
         Next
 
-        AddTotalRow(6, "GRAND TOTAL", "", "", "", grandCount & " invoices", grandTotal)
-        lblStatus.Text = $"{custGroups.Count} customers  |  {grandCount} invoices  |  Grand Total: {grandTotal:C}"
+        AddTotalRow(7, "GRAND TOTAL", "", "", "", grandCount & " journal rows", grandTotal)
     End Sub
 
     Private Sub AddBandRow(label As String, colIdx As Integer, bg As Color, fg As Color)
         Dim idx = grid.Rows.Add()
         Dim row = grid.Rows(idx)
+        row.Tag = "band"
         row.Cells(colIdx).Value = label
         For Each c As DataGridViewCell In row.Cells
             c.Style.BackColor = bg
@@ -294,10 +359,11 @@ Public Class FormMiscInvoiceRegister
     Private Sub AddSubtotalRow(label As String, countTxt As String, total As Decimal, bg As Color, fg As Color)
         Dim idx = grid.Rows.Add()
         Dim row = grid.Rows(idx)
+        row.Tag = "subtotal"
         row.Cells(0).Value = label
-        row.Cells(4).Value = countTxt
-        row.Cells(5).Value = total.ToString("N2")
-        row.Cells(5).Style.Alignment = DataGridViewContentAlignment.MiddleRight
+        row.Cells("colDesc").Value = countTxt
+        row.Cells("colAmount").Value = total.ToString("N2")
+        row.Cells("colAmount").Style.Alignment = DataGridViewContentAlignment.MiddleRight
         For Each c As DataGridViewCell In row.Cells
             c.Style.BackColor = bg
             c.Style.ForeColor = fg
@@ -315,17 +381,16 @@ Public Class FormMiscInvoiceRegister
             grandTotal += amt : grandCount += cnt
         Next
         AddTotalRow(3, "GRAND TOTAL", grandCount.ToString("N0"), grandTotal)
-        lblStatus.Text = $"{groups.Count} years  |  {grandCount} invoices  |  Grand Total: {grandTotal:C}"
     End Sub
 
-    ' Overloads for detail (6 cols) and group (3 cols)
+    ' Overloads for detail and grouped views.
     Private Sub AddTotalRow(colCount As Integer, label As String, col1 As String, col2 As String, col3 As String, col4 As String, total As Decimal)
         Dim idx = grid.Rows.Add()
         Dim row = grid.Rows(idx)
         row.Cells(0).Value = label
-        row.Cells(4).Value = col4
-        row.Cells(5).Value = total.ToString("N2")
-        row.Cells(5).Style.Alignment = DataGridViewContentAlignment.MiddleRight
+        row.Cells("colDesc").Value = col4
+        row.Cells("colAmount").Value = total.ToString("N2")
+        row.Cells("colAmount").Style.Alignment = DataGridViewContentAlignment.MiddleRight
         StyleTotalRow(row)
     End Sub
 
@@ -333,13 +398,14 @@ Public Class FormMiscInvoiceRegister
         Dim idx = grid.Rows.Add()
         Dim row = grid.Rows(idx)
         row.Cells(0).Value = label
-        row.Cells(1).Value = countText
-        row.Cells(2).Value = total.ToString("N2")
-        row.Cells(2).Style.Alignment = DataGridViewContentAlignment.MiddleRight
+        row.Cells("colCount").Value = countText
+        row.Cells("colTotal").Value = total.ToString("N2")
+        row.Cells("colTotal").Style.Alignment = DataGridViewContentAlignment.MiddleRight
         StyleTotalRow(row)
     End Sub
 
     Private Sub StyleTotalRow(row As DataGridViewRow)
+        row.Tag = "total"
         For Each c As DataGridViewCell In row.Cells
             c.Style.BackColor = Color.FromArgb(40, 40, 40)
             c.Style.ForeColor = Color.Yellow
@@ -361,25 +427,68 @@ Public Class FormMiscInvoiceRegister
     End Sub
 
     Private Sub btnExport_Click(sender As Object, e As EventArgs) Handles btnExport.Click
+        If _filtered Is Nothing OrElse _filtered.Count = 0 Then Return
         Dim viewName As String = If(rbCustomer.Checked, "ByCustomer", If(rbCustDetail.Checked, "CustomerDetail", If(rbYear.Checked, "ByYear", "Detail")))
         Using sfd As New SaveFileDialog()
             sfd.Title = "Export Invoice Register"
             sfd.Filter = "CSV Files (*.csv)|*.csv"
-            sfd.FileName = $"InvoiceRegister_{viewName}_{dtpFrom.Value:yyyyMMdd}_{dtpTo.Value:yyyyMMdd}.csv"
+            sfd.FileName = $"InvoiceRegister_{viewName}_{dtpFrom.Value:yyyyMMdd}_{_filtered.Max(Function(x) x.ParsedDate):yyyyMMdd}.csv"
             If sfd.ShowDialog() <> DialogResult.OK Then Return
+            Dim summaryPath = Path.ChangeExtension(sfd.FileName, ".validation.txt")
+            If File.Exists(summaryPath) AndAlso MessageBox.Show(Me, "Replace the existing validation summary?" & vbCrLf & summaryPath,
+                "Confirm Summary Replacement", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
             Try
                 Using sw As New StreamWriter(sfd.FileName, False, System.Text.Encoding.UTF8)
-                    sw.WriteLine(String.Join(",", grid.Columns.Cast(Of DataGridViewColumn)().Select(Function(c) c.HeaderText)))
-                    For Each row As DataGridViewRow In grid.Rows
-                        sw.WriteLine(String.Join(",", row.Cells.Cast(Of DataGridViewCell)().Select(Function(c) CsvQuote(If(c.Value?.ToString(), "")))))
-                    Next
+                    WriteCsv(sw)
                 End Using
-                MessageBox.Show("Export complete." & vbCrLf & sfd.FileName, "Export", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                File.WriteAllText(summaryPath, ExportNotes(viewName), System.Text.Encoding.UTF8)
+                MessageBox.Show(Me, "Export complete. Send the validation summary with the CSV." & vbCrLf & sfd.FileName & vbCrLf & summaryPath,
+                    "Export", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Catch ex As Exception
-                MessageBox.Show("Export error: " & ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                MessageBox.Show("Export incomplete; one or both output files may be incomplete. Do not send them." & vbCrLf & ex.Message,
+                    "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error)
             End Try
         End Using
     End Sub
+
+    Private Sub WriteCsv(writer As TextWriter)
+        If _filtered Is Nothing OrElse _filtered.Count = 0 Then Throw New InvalidOperationException("Load a nonempty report before exporting.")
+        writer.WriteLine(String.Join(",", grid.Columns.Cast(Of DataGridViewColumn)().Select(Function(c) CsvQuote(c.HeaderText))))
+        For Each row As DataGridViewRow In grid.Rows
+            If row.IsNewRow OrElse row.Tag IsNot Nothing Then Continue For
+            Dim values As New List(Of String)()
+            For Each cell As DataGridViewCell In row.Cells
+                Dim value = If(cell.Value?.ToString(), "")
+                Select Case cell.OwningColumn.Name
+                    Case "colAmount", "colTotal"
+                        value = Decimal.Parse(value, NumberStyles.Number, CultureInfo.CurrentCulture).ToString("F2", CultureInfo.InvariantCulture)
+                    Case "colCount"
+                        value = Integer.Parse(value, NumberStyles.Number, CultureInfo.CurrentCulture).ToString(CultureInfo.InvariantCulture)
+                End Select
+                values.Add(CsvQuote(value))
+            Next
+            writer.WriteLine(String.Join(",", values))
+        Next
+    End Sub
+
+    Private Function ExportNotes(viewName As String) As String
+        Return "INVOICE REGISTER - EXPORT VALIDATION SUMMARY" & vbCrLf &
+            "View: " & viewName & vbCrLf &
+            $"Requested dates: {dtpFrom.Value:MM/dd/yyyy} - {dtpTo.Value:MM/dd/yyyy}" & vbCrLf &
+            ReportSummary() & vbCrLf &
+            "Unrounded source total: " & _filtered.Sum(Function(x) x.Entry.Amount).ToString("G29", CultureInfo.InvariantCulture) & vbCrLf &
+            "Journal source: " & LegacyDataPaths.JournalCur & vbCrLf &
+            "Customer-name source: " & Path.Combine(LegacyDataPaths.BaseDataDir, "REALNAME.DAT") & vbCrLf &
+            "Customer names are snapshot lookup values, not verified historical invoice-time names." & vbCrLf &
+            "All unmapped/conflicting customer codes: " & If(_missingCustomerCodes.Length = 0, "None", String.Join(", ", _missingCustomerCodes)) & vbCrLf &
+            "Blank customer names indicate missing or conflicting mappings; the original customer code is retained." & vbCrLf &
+            "Description is the journal procedure name. Detail amounts are rounded to two decimals, midpoint away from zero." & vbCrLf &
+            "Source totals sum unrounded journal amounts; therefore the rounded detail sum can differ. No balancing adjustment is inserted." & vbCrLf &
+            "Detail/Customer Detail CSVs preserve every journal row, including repeated and zero-dollar rows." & vbCrLf &
+            "By Customer/By Year CSVs contain grouped summaries; amounts sum source values before formatting. Counts are journal rows, not distinct invoices." & vbCrLf &
+            "Display grand totals, subtotals and heading rows are excluded from every CSV. Do not combine detail and summary exports when summing transactions." & vbCrLf &
+            "Actual date coverage reflects the loaded snapshot, not live production or transactions through the selected To date." & vbCrLf
+    End Function
 
     Private Sub btnPrint_Click(sender As Object, e As EventArgs) Handles btnPrint.Click
         Dim doc As New PrintDocument()
@@ -395,19 +504,22 @@ Public Class FormMiscInvoiceRegister
 
     Private Sub PrintDoc_PrintPage(sender As Object, e As PrintPageEventArgs)
         Dim g = e.Graphics
-        Dim colWidths() As Integer = {70, 80, 200, 110, 180, 80}
         Dim pageWidth = e.MarginBounds.Width
+        Dim gridWidth = grid.Columns.Cast(Of DataGridViewColumn)().Sum(Function(c) c.Width)
+        Dim colWidths = grid.Columns.Cast(Of DataGridViewColumn)().Select(Function(c) CSng(c.Width) / gridWidth * pageWidth).ToArray()
         Dim x0 = e.MarginBounds.Left
         Dim y = e.MarginBounds.Top
         Dim lineH = 16
         Dim titleFont As New Font("Segoe UI", 12, FontStyle.Bold)
-        Dim hdrFont  As New Font("Segoe UI", 8, FontStyle.Bold)
-        Dim rowFont  As New Font("Courier New", 8)
+        Dim hdrFont As New Font("Segoe UI", 8, FontStyle.Bold)
+        Dim rowFont As New Font("Courier New", 8)
         Dim bandFont As New Font("Segoe UI", 9, FontStyle.Bold)
 
         If _printRowIndex = 0 Then
             g.DrawString("INVOICE REGISTER", titleFont, Brushes.Black, x0, y)
             y += 22
+            g.DrawString(ReportSummary(), hdrFont, Brushes.Black, New RectangleF(x0, y, pageWidth, 66))
+            y += 70
             Dim x = x0
             For i = 0 To grid.Columns.Count - 1
                 g.DrawString(grid.Columns(i).HeaderText, hdrFont, Brushes.Black, x, y)
@@ -448,7 +560,7 @@ Public Class FormMiscInvoiceRegister
     End Sub
 
     Private Shared Function CsvQuote(s As String) As String
-        If s.Contains(",") OrElse s.Contains("""") OrElse s.Contains(vbLf) Then Return """" & s.Replace("""", """""") & """"
+        If s.Contains(",") OrElse s.Contains("""") OrElse s.Contains(vbLf) OrElse s.Contains(vbCr) Then Return """" & s.Replace("""", """""") & """"
         Return s
     End Function
 

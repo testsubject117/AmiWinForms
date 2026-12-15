@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<OutputType>Exe</OutputType>
+	<TargetFramework>net10.0-windows</TargetFramework>
+	<RootNamespace>AMiOffice</RootNamespace>
+	<StartupObject>AMiOffice.Program</StartupObject>
+	<OptionStrict>On</OptionStrict>
+	<OptionExplicit>On</OptionExplicit>
+  </PropertyGroup>
+  <ItemGroup>
+	<Compile Include="..\..\AMiOffice\InvoicePricing.vb" Link="InvoicePricing.vb" />
+	<Compile Include="..\..\AMiOffice\InvoiceDraft.vb" Link="InvoiceDraft.vb" />
+	<Compile Include="..\..\AMiOffice\InvoiceRecordUpdateService.vb" Link="InvoiceRecordUpdateService.vb" />
+	<Compile Include="..\..\AMiOffice\InvoicePrintLayout.vb" Link="InvoicePrintLayout.vb" />
+	<Compile Include="..\..\AMiOffice\InvoiceCustomerAddressReader.vb" Link="InvoiceCustomerAddressReader.vb" />
+	<Compile Include="..\..\AMiOffice\InvoiceReviewActionGate.vb" Link="InvoiceReviewActionGate.vb" />
+	<Compile Include="..\..\AMiOffice\InvoiceChkReader.vb" Link="InvoiceChkReader.vb" />
+	<Compile Include="..\..\AMiOffice\ShopCardRecord.vb" Link="ShopCardRecord.vb" />
+	<Compile Include="..\..\AMiOffice\LegacyDataPaths.vb" Link="LegacyDataPaths.vb" />
+  </ItemGroup>
+</Project>

@@ -112,6 +112,54 @@ Public Class WordProcessorSearchService
         Return matchCount
     End Function
 
+    ''' <summary>
+    ''' Search one document and pause at each occurrence with DOS screen context.
+    ''' </summary>
+    Public Function SearchFileInteractive(filePath As String,
+                                          displayFileName As String,
+                                          searchTerm As String,
+                                          fileSearchingCallback As FileSearchingCallback,
+                                          matchFoundCallback As Func(Of String, Integer, DosTextSearchContext, Boolean)) As Integer
+
+        If String.IsNullOrWhiteSpace(searchTerm) Then
+            Return 0
+        End If
+
+        If fileSearchingCallback IsNot Nothing Then
+            fileSearchingCallback(displayFileName)
+        End If
+
+        Dim matchCount As Integer = 0
+        Dim fileText As String = Encoding.Latin1.GetString(File.ReadAllBytes(filePath))
+        Dim searchOffset As Integer = 0
+
+        While searchOffset < fileText.Length
+            Dim matchOffset As Integer = fileText.IndexOf(searchTerm, searchOffset, StringComparison.OrdinalIgnoreCase)
+            If matchOffset < 0 Then Exit While
+
+            matchCount += 1
+            Dim lineNumber As Integer = CountLinesThrough(fileText, matchOffset)
+            Dim context As DosTextSearchContext = DosTextSearchContext.Create(fileText, matchOffset, searchTerm.Length)
+
+            If matchFoundCallback IsNot Nothing AndAlso
+               Not matchFoundCallback(Path.GetFileName(filePath), lineNumber, context) Then
+                Return matchCount
+            End If
+
+            searchOffset = matchOffset + 1
+        End While
+
+        Return matchCount
+    End Function
+
+    Private Shared Function CountLinesThrough(text As String, offset As Integer) As Integer
+        Dim lineNumber As Integer = 1
+        For index As Integer = 0 To Math.Min(offset, text.Length) - 1
+            If text(index) = ControlChars.Lf Then lineNumber += 1
+        Next
+        Return lineNumber
+    End Function
+
     Private Shared Function InlineAssignHelper(Of T)(ByRef target As T, value As T) As T
         target = value
         Return value
