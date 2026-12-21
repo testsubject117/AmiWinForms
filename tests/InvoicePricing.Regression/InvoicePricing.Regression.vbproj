@@ -14,6 +14,7 @@
 	<Compile Include="..\..\AMiOffice\InvoicePrintLayout.vb" Link="InvoicePrintLayout.vb" />
 	<Compile Include="..\..\AMiOffice\InvoiceCustomerAddressReader.vb" Link="InvoiceCustomerAddressReader.vb" />
 	<Compile Include="..\..\AMiOffice\InvoiceReviewActionGate.vb" Link="InvoiceReviewActionGate.vb" />
+	<Compile Include="..\..\AMiOffice\InvoiceReviewCardSelection.vb" Link="InvoiceReviewCardSelection.vb" />
 	<Compile Include="..\..\AMiOffice\InvoiceChkReader.vb" Link="InvoiceChkReader.vb" />
 	<Compile Include="..\..\AMiOffice\ShopCardRecord.vb" Link="ShopCardRecord.vb" />
 	<Compile Include="..\..\AMiOffice\LegacyDataPaths.vb" Link="LegacyDataPaths.vb" />

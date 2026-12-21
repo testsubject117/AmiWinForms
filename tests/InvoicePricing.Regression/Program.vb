@@ -288,7 +288,26 @@ Module Program
         TestInvoiceRecordUpdate()
         TestInvoicePrintLayout()
         TestInvoiceCustomerAddressReader()
+        TestInvoiceReviewCardSelection()
         TestInvoiceReviewActionGate()
+    End Sub
+
+    Private Sub TestInvoiceReviewCardSelection()
+        Dim cardIndex As Integer = -1
+        Check(InvoiceReviewCardSelection.TryGetCardIndex("1", 14, cardIndex) AndAlso cardIndex = 0,
+              "Invoice review selects the first ShopCard by number.")
+        Check(InvoiceReviewCardSelection.TryGetCardIndex("9", 14, cardIndex) AndAlso cardIndex = 8,
+              "Invoice review preserves single-digit ShopCard selection.")
+        Check(InvoiceReviewCardSelection.TryGetCardIndex("10", 14, cardIndex) AndAlso cardIndex = 9,
+              "Invoice review supports the first multi-digit ShopCard selection.")
+        Check(InvoiceReviewCardSelection.TryGetCardIndex("14", 14, cardIndex) AndAlso cardIndex = 13,
+              "Invoice review supports the last allowed ShopCard selection.")
+        Check(Not InvoiceReviewCardSelection.TryGetCardIndex("0", 14, cardIndex),
+              "Invoice review rejects ShopCard position zero.")
+        Check(Not InvoiceReviewCardSelection.TryGetCardIndex("15", 14, cardIndex),
+              "Invoice review rejects positions beyond the displayed ShopCards.")
+        Check(Not InvoiceReviewCardSelection.TryGetCardIndex("A", 14, cardIndex),
+              "Invoice review leaves letter commands out of numeric ShopCard selection.")
     End Sub
 
     Private Sub TestInvoiceReviewActionGate()

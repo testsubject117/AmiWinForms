@@ -330,10 +330,6 @@ Public Class FormInvoiceCreate
             e.SuppressKeyPress = True
             e.Handled = True
             ProcessInvoiceQuitConfirm(e.KeyCode.ToString())
-        ElseIf _step = EntryStep.InvoiceReview AndAlso e.KeyCode >= Keys.D1 AndAlso e.KeyCode <= Keys.D9 Then
-            e.SuppressKeyPress = True
-            e.Handled = True
-            ProcessInvoiceReview((CInt(e.KeyCode) - CInt(Keys.D0)).ToString())
         ElseIf _step = EntryStep.WesternComponentMenu AndAlso e.KeyCode = Keys.Space Then
             e.SuppressKeyPress = True
             e.Handled = True
@@ -2057,7 +2053,7 @@ Public Class FormInvoiceCreate
         lines.Add("(Q)  Quit to Main Menu")
         lblTranscript.Text = String.Join(Environment.NewLine, lines)
         lblPrompt.Text = ""
-        lblHint.Text = "J = Toggle FAA stamp   Q = Quit"
+        lblHint.Text = "ShopCard # + Enter   J = Toggle FAA stamp   Q = Quit"
     End Sub
 
     Private Sub ProcessInvoiceReview(value As String)
@@ -2088,9 +2084,9 @@ Public Class FormInvoiceCreate
             Case "U"
                 BeginInvoiceReviewAction(InvoiceReviewAction.UpdateOnly)
             Case Else
-                Dim cardPosition As Integer
-                If Integer.TryParse(value, cardPosition) AndAlso cardPosition >= 1 AndAlso cardPosition <= _draft.Cards.Count Then
-                    _reviewShopCardIndex = cardPosition - 1
+                Dim cardIndex As Integer
+                If InvoiceReviewCardSelection.TryGetCardIndex(value, _draft.Cards.Count, cardIndex) Then
+                    _reviewShopCardIndex = cardIndex
                     _step = EntryStep.InvoiceShopCardView
                     ShowStep()
                 Else
