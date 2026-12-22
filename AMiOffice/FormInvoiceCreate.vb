@@ -1705,15 +1705,17 @@ Public Class FormInvoiceCreate
 
     Private Sub ContinueCopyPreviousCardProcedures()
         Dim target As InvoiceCardDraft = _draft.Cards(_pricingCardIndex)
-        While _copyPreviousProcedureEntries.Count > 0
+        If _copyPreviousProcedureEntries.Count > 0 Then
             Dim entry As InvoicePriceListEntry = _copyPreviousProcedureEntries.Dequeue()
             If InvoiceSpecialPricing.Identify(entry.ProcedureName) <> InvoiceSpecialProcedureKind.None Then
                 BeginSpecialProcedure(entry)
                 Return
             End If
 
-            If BeginNormalProcedure(entry) Then Return
-        End While
+            ' CompleteNormalProcedure re-enters this routine while copying, so the card is already advanced when this returns.
+            BeginNormalProcedure(entry)
+            Return
+        End If
 
         _copyingPreviousProcedures = False
         AdvanceProcedureCard()
