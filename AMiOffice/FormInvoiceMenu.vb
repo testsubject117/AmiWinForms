@@ -254,13 +254,9 @@ Public Class FormInvoiceMenu
     ' -----------------------------------------------------------------------
 
     Private Sub LaunchCreate()
+        ' The create form reports its own outcome (e.g. RECORDS UPDATED); DOS returns straight to the menu.
         Using frm As New FormInvoiceCreate()
-            If frm.ShowDialog(Me) = DialogResult.OK Then
-                DosMessageBox.Show(Me,
-                    "Invoice setup, procedure, and pricing entry are complete. Invoice body entry is the next implementation stage." & Environment.NewLine &
-                    "No invoice records were changed.",
-                    "Invoice Generator", MessageBoxButtons.OK)
-            End If
+            frm.ShowDialog(Me)
         End Using
     End Sub
 
