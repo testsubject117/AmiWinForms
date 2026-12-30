@@ -116,6 +116,7 @@ Public Class FormInvoiceCreate
     Private _pendingNormalEntry As InvoicePriceListEntry
     Private _copyPreviousProcedureEntries As New Queue(Of InvoicePriceListEntry)()
     Private _copyingPreviousProcedures As Boolean
+    Private Const TranscriptPanelHeight As Integer = 560
     Private ReadOnly _random As New Random()
     Private ReadOnly _blockedInspectorNumbers As New HashSet(Of Integer)()
     Private _reviewShopCardIndex As Integer
@@ -187,7 +188,7 @@ Public Class FormInvoiceCreate
         }
 
         pnlTranscript.Location = New Point(20, 58)
-        pnlTranscript.Size = New Size(960, 560)
+        pnlTranscript.Size = New Size(960, TranscriptPanelHeight)
         pnlTranscript.BackColor = Color.Black
         pnlTranscript.AutoScroll = True
 
@@ -530,6 +531,8 @@ Public Class FormInvoiceCreate
     End Sub
 
     Private Sub PositionInputArea()
+        If pnlInvoiceBody.Visible OrElse IsInvoiceBodyEditStep() Then pnlTranscript.Height = TranscriptPanelHeight
+
         If IsInvoiceBodyEditStep() Then
             Dim promptTop As Integer = pnlTranscript.Bottom + 4
             lblPrompt.Location = New Point(20, promptTop)
@@ -545,7 +548,13 @@ Public Class FormInvoiceCreate
 
         Dim y As Integer = pnlTranscript.Top + lblTranscript.Height + 12
         If y < 90 Then y = 90
-        If y > ClientSize.Height - 110 Then y = ClientSize.Height - 110
+        Dim maxPromptTop As Integer = ClientSize.Height - 110
+        If y > maxPromptTop Then y = maxPromptTop
+
+        ' A tall transcript scrolls inside a panel that ends above the prompt, so the prompt never covers its last lines.
+        If Not pnlInvoiceBody.Visible Then
+            pnlTranscript.Height = Math.Min(TranscriptPanelHeight, Math.Max(60, y - pnlTranscript.Top - 4))
+        End If
 
         Dim lineCount As Integer = 1
         If Not String.IsNullOrEmpty(lblPrompt.Text) Then
@@ -2839,8 +2848,8 @@ Public Class FormInvoiceCreate
     Private Sub AddTranscript(line As String)
         _transcript.Add(line)
         lblTranscript.Text = String.Join(Environment.NewLine, _transcript)
-        pnlTranscript.AutoScrollPosition = New Point(0, lblTranscript.Height)
         PositionInputArea()
+        pnlTranscript.AutoScrollPosition = New Point(0, lblTranscript.Height)
     End Sub
 
     Private Sub ShowError(message As String)
