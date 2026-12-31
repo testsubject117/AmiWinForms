@@ -121,6 +121,32 @@ Friend Module PriceListChecks
             Check(PriceListRules.IncreasePrices(bad, 5D, "12-31-2026") = -1, "Unreadable file is refused.")
             Check(File.ReadAllBytes(bad).SequenceEqual(badBytes), "Unreadable file is not modified.")
             Check(PriceListRules.IncreasePrices(Path.Combine(dir, "NONE.PRC"), 5D, "12-31-2026") = -1, "Missing file is refused.")
+
+            ' Option T: every matching record with min charge > 0 changes; zero-min and non-matching records do not
+            Dim mc As String = Path.Combine(dir, "MC.PRC")
+            Dim mcOriginal As String = """PASS-A"",""01-01-2020"",30,5,""/EA""" & vbCrLf & """PASS-B"",""01-01-2020"",40,6,""/EA""" & vbCrLf &
+                                       """PASS-NC"",""01-01-2020"",0,7,""/EA""" & vbCrLf & """ZINC"",""01-01-2020"",20,8,""/LB""" & vbCrLf
+            File.WriteAllBytes(mc, Encoding.Latin1.GetBytes(mcOriginal).Concat(marker).ToArray())
+            Check(PriceListRules.ChangeMinCharge(mc, "PASS", 55.5D, "12-31-2026") = 2, "Both matching records with a min charge change.")
+            Dim mcText As String = Encoding.Latin1.GetString(File.ReadAllBytes(mc))
+            Check(mcText = """PASS-A"",""12-31-2026"",55.5,5,""/EA""" & vbCrLf & """PASS-B"",""12-31-2026"",55.5,6,""/EA""" & vbCrLf &
+                           """PASS-NC"",""01-01-2020"",0,7,""/EA""" & vbCrLf & """ZINC"",""01-01-2020"",20,8,""/LB""" & vbCrLf & ChrW(&H1A),
+                  "Only matching records with min charge > 0 are changed; date stamped only on those; marker kept.")
+
+            ' Nothing to change must leave the file byte-for-byte alone
+            Dim before As Byte() = File.ReadAllBytes(mc)
+            Check(PriceListRules.ChangeMinCharge(mc, "NOSUCH", 10D, "12-31-2026") = 0, "No match reports zero changes.")
+            Check(File.ReadAllBytes(mc).SequenceEqual(before), "No match leaves the file unchanged.")
+
+            ' Comma-decimal culture must not corrupt the record
+            Dim oldCulture = Globalization.CultureInfo.CurrentCulture
+            Try
+                Globalization.CultureInfo.CurrentCulture = New Globalization.CultureInfo("fr-FR")
+                Check(PriceListRules.ChangeMinCharge(mc, "ZINC", 12.5D, "12-31-2026") = 1, "Change works under fr-FR.")
+                Check(Encoding.Latin1.GetString(File.ReadAllBytes(mc)).Contains("""ZINC"",""12-31-2026"",12.5,8,""/LB"""), "Record uses invariant decimal point under fr-FR.")
+            Finally
+                Globalization.CultureInfo.CurrentCulture = oldCulture
+            End Try
         Finally
             Directory.Delete(dir, True)
         End Try

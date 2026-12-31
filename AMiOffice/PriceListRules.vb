@@ -158,33 +158,72 @@ Public NotInheritable Class PriceListRules
     ' PLIST.ASC 3060-3080 (option K): price = price + price * percent / 100, minimum charge unchanged,
     ' effective date set to today. Returns the record count, or -1 (file untouched) if any line is unreadable.
     Public Shared Function IncreasePrices(prcPath As String, percent As Decimal, dateText As String) As Integer
+        Return RewriteRecords(prcPath, True,
+            Function(rec)
+                rec.DateText = dateText
+                rec.Price = rec.Price + rec.Price * (percent / 100D)
+                Return True
+            End Function)
+    End Function
+
+    ' PLIST.ASC 4990-5010 (option T): every record whose name contains the procedure text and whose
+    ' minimum charge is above 0 gets the new minimum charge and today's date. Returns the number of
+    ' records changed (file only rewritten when at least one changed), or -1 if unreadable.
+    Public Shared Function ChangeMinCharge(prcPath As String, procedureText As String, newMinCharge As Decimal, dateText As String) As Integer
+        Return RewriteRecords(prcPath, False,
+            Function(rec)
+                If rec.MinCharge > 0 AndAlso rec.Name.IndexOf(procedureText, StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    rec.MinCharge = newMinCharge
+                    rec.DateText = dateText
+                    Return True
+                End If
+                Return False
+            End Function)
+    End Function
+
+    Private NotInheritable Class PrcRecord
+        Public Name As String
+        Public DateText As String
+        Public MinCharge As Decimal
+        Public Price As Decimal
+        Public PriceType As String
+    End Class
+
+    ' Reads every record (culture independent), applies edit, and writes the file back in DOS format with
+    ' its Ctrl-Z marker. The file is not touched if any line is unreadable or (when writeWhenUnchanged is
+    ' False) nothing changed. Returns the number of records edited, or -1 when refused.
+    Private Shared Function RewriteRecords(prcPath As String, writeWhenUnchanged As Boolean, edit As Func(Of PrcRecord, Boolean)) As Integer
         If Not File.Exists(prcPath) Then Return -1
         Dim existing As Byte() = File.ReadAllBytes(prcPath)
         Dim hadMarker As Boolean = existing.Length > 0 AndAlso existing(existing.Length - 1) = DosEofMarker
         Dim text As String = Encoding.Latin1.GetString(existing, 0, If(hadMarker, existing.Length - 1, existing.Length))
 
         Dim output As New StringBuilder()
-        Dim count As Integer = 0
+        Dim edited As Integer = 0
         For Each line As String In text.Split({vbCrLf, vbLf}, StringSplitOptions.None)
             If String.IsNullOrWhiteSpace(line) Then Continue For
             Dim fields As List(Of String) = SplitWriteLine(line)
-            Dim minCharge, price As Decimal
+            Dim rec As New PrcRecord()
             If fields.Count < 5 OrElse
-               Not Decimal.TryParse(fields(2), Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, minCharge) OrElse
-               Not Decimal.TryParse(fields(3), Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, price) Then
+               Not Decimal.TryParse(fields(2), Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, rec.MinCharge) OrElse
+               Not Decimal.TryParse(fields(3), Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, rec.Price) Then
                 Return -1
             End If
-            Dim newPrice As Decimal = price + price * (percent / 100D)
-            output.Append(FormatPriceListRecord(fields(0), dateText, minCharge, newPrice, fields(4))).Append(vbCrLf)
-            count += 1
+            rec.Name = fields(0)
+            rec.DateText = fields(1)
+            rec.PriceType = fields(4)
+            If edit(rec) Then edited += 1
+            output.Append(FormatPriceListRecord(rec.Name, rec.DateText, rec.MinCharge, rec.Price, rec.PriceType)).Append(vbCrLf)
         Next
+
+        If edited = 0 AndAlso Not writeWhenUnchanged Then Return 0
 
         Dim bytes As New List(Of Byte)(Encoding.Latin1.GetBytes(output.ToString()))
         If hadMarker Then bytes.Add(DosEofMarker)
         Dim tempPath As String = prcPath & ".TMP"
         File.WriteAllBytes(tempPath, bytes.ToArray())
         File.Move(tempPath, prcPath, True)
-        Return count
+        Return edited
     End Function
 
     Private Shared Function SplitWriteLine(line As String) As List(Of String)

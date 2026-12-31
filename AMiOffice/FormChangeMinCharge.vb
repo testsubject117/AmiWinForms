@@ -24,7 +24,7 @@ Public Class FormChangeMinCharge
     Private _dgvCustomers As DataGridView
     Private _pnlInput As Panel
     Private _pnlGrid As Panel
-
+    Private _searchProcedure As String = ""
     Public Sub New()
         InitializeComponent()
     End Sub
@@ -187,6 +187,7 @@ Public Class FormChangeMinCharge
 
         Try
             Cursor = Cursors.WaitCursor
+            _searchProcedure = procedureName
 
             ' Load all customers
             Dim realnameFile = Path.Combine(LegacyDataPaths.BaseDataDir, "realname.dat")
@@ -308,51 +309,36 @@ Public Class FormChangeMinCharge
         Try
             Cursor = Cursors.WaitCursor
             Dim changeCount = 0
+            Dim failed As New List(Of String)()
+            Dim todayText = DateTime.Today.ToString("MM-dd-yyyy", Globalization.CultureInfo.InvariantCulture)
 
             For Each row As DataGridViewRow In _dgvCustomers.Rows
                 Dim selected = CBool(row.Cells("Select").Value)
                 If Not selected Then Continue For
 
                 Dim match = DirectCast(row.Tag, CustomerProcedureMatch)
-                Dim newMinCharge = CDec(row.Cells("NewMinCharge").Value)
+                Dim newMinCharge As Decimal
+                If Not Decimal.TryParse(Convert.ToString(row.Cells("NewMinCharge").Value, Globalization.CultureInfo.CurrentCulture),
+                                        Globalization.NumberStyles.Currency, Globalization.CultureInfo.CurrentCulture, newMinCharge) Then
+                    failed.Add(match.DisplayName)
+                    Continue For
+                End If
 
-                ' Update the customer's .PRC file
+                ' DOS 5000: every record containing the procedure text with a min charge above 0 is changed
                 Dim prcFile = Path.Combine(LegacyDataPaths.BaseDataDir, "PRC", match.FileName)
-                Dim tempFile = Path.Combine(LegacyDataPaths.BaseDataDir, "pricelst.tmp")
-
-                Using reader As New StreamReader(prcFile)
-                    Using writer As New StreamWriter(tempFile, False)
-                        While Not reader.EndOfStream
-                            Dim line = reader.ReadLine()
-                            If String.IsNullOrWhiteSpace(line) Then Continue While
-
-                            Dim parts = ParseDosWriteLine(line)
-                            If parts.Length >= 5 Then
-                                Dim procName = parts(0)
-                                Dim effDate = parts(1)
-                                Dim minCharge = CDec(parts(2))
-                                Dim price = parts(3)
-                                Dim priceType = parts(4)
-
-                                ' Check if this is the procedure to update
-                                If procName = match.ProcedureName AndAlso minCharge > 0 Then
-                                    minCharge = newMinCharge
-                                    effDate = DateTime.Now.ToString("MM-dd-yyyy")
-                                End If
-
-                                ' Write back in DOS WRITE# format
-                                writer.WriteLine($"""{procName}"",""{effDate}"",{minCharge},{price},""{priceType}""")
-                            End If
-                        End While
-                    End Using
-                End Using
-
-                File.Copy(tempFile, prcFile, True)
-                File.Delete(tempFile)
-                changeCount += 1
+                Dim changed = PriceListRules.ChangeMinCharge(prcFile, _searchProcedure, newMinCharge, todayText)
+                If changed > 0 Then
+                    changeCount += 1
+                Else
+                    failed.Add(match.DisplayName)
+                End If
             Next
 
-            DosMessageBox.Show(Me, $"Successfully updated {changeCount} customer(s).", "Success", MessageBoxButtons.OK)
+            Dim doneMsg = $"Successfully updated {changeCount} customer(s)."
+            If failed.Count > 0 Then
+                doneMsg &= Environment.NewLine & Environment.NewLine & "NOT changed (unreadable file or invalid amount): " & String.Join(", ", failed.Take(10))
+            End If
+            DosMessageBox.Show(Me, doneMsg, "Success", MessageBoxButtons.OK)
             Me.Close()
 
         Catch ex As Exception
