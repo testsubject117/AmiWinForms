@@ -151,8 +151,8 @@ Public Class FormBatchPriceIncrease
         ' Apply button (DOS-style)
         _btnApply = New Button()
         _btnApply.Text = "Apply Increases"
-        _btnApply.Location = New Point(770, 610)
-        _btnApply.Size = New Size(120, 35)
+        _btnApply.Location = New Point(735, 610)
+        _btnApply.Size = New Size(155, 35)
         _btnApply.Font = New Font("Consolas", 9.0F, FontStyle.Bold)
         _btnApply.BackColor = Color.Black
         _btnApply.ForeColor = Color.Yellow

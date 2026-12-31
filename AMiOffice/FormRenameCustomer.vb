@@ -73,8 +73,9 @@ Public Class FormRenameCustomer
         _txtNewFilename = New TextBox()
         _txtNewFilename.Size = New Size(200, 25)
         _txtNewFilename.Font = New Font("Consolas", 11.0F)
-        _txtNewFilename.BackColor = Color.White
-        _txtNewFilename.ForeColor = Color.Black
+        _txtNewFilename.BackColor = Color.Black
+        _txtNewFilename.ForeColor = Color.White
+        _txtNewFilename.BorderStyle = BorderStyle.None
         _txtNewFilename.MaxLength = 8
         _txtNewFilename.CharacterCasing = CharacterCasing.Upper
         _txtNewFilename.Visible = False
@@ -85,8 +86,9 @@ Public Class FormRenameCustomer
         _txtNewRealname = New TextBox()
         _txtNewRealname.Size = New Size(300, 25)
         _txtNewRealname.Font = New Font("Consolas", 11.0F)
-        _txtNewRealname.BackColor = Color.White
-        _txtNewRealname.ForeColor = Color.Black
+        _txtNewRealname.BackColor = Color.Black
+        _txtNewRealname.ForeColor = Color.White
+        _txtNewRealname.BorderStyle = BorderStyle.None
         _txtNewRealname.MaxLength = 40
         _txtNewRealname.Visible = False
         AddHandler _txtNewRealname.KeyDown, AddressOf OnRealnameKeyDown
@@ -174,11 +176,8 @@ Public Class FormRenameCustomer
 
         _lblContent.Text = sb.ToString()
 
-        Dim graphics = Me.CreateGraphics()
-        Dim textSize = graphics.MeasureString(sb.ToString(), _lblContent.Font)
-        graphics.Dispose()
-
-        _txtNewFilename.Location = New Point(20 + CInt(textSize.Width) - 100, 20 + CInt(textSize.Height) - 25)
+        _txtNewFilename.Location = InlineInputLocation(sb.ToString())
+        _txtNewFilename.Width = 200
         _txtNewFilename.Visible = True
         _txtNewFilename.Text = ""
         _txtNewFilename.Focus()
@@ -230,6 +229,17 @@ Public Class FormRenameCustomer
         ShowRealnamePrompt()
     End Sub
 
+    ' Places an input box right after the last line of the prompt text, like the DOS cursor
+    Private Function InlineInputLocation(promptText As String) As Point
+        Dim lines = promptText.Replace(vbCrLf, vbLf).Split(vbLf(0))
+        Dim lastLine = lines(lines.Length - 1)
+        Dim lineHeight = TextRenderer.MeasureText("Wg", _lblContent.Font).Height
+        Dim flags = TextFormatFlags.NoPadding Or TextFormatFlags.NoPrefix
+        Dim lastWidth = TextRenderer.MeasureText(lastLine & ".", _lblContent.Font, New Size(Integer.MaxValue, lineHeight), flags).Width -
+                        TextRenderer.MeasureText(".", _lblContent.Font, New Size(Integer.MaxValue, lineHeight), flags).Width
+        Return New Point(_lblContent.Left + lastWidth, _lblContent.Top + (lines.Length - 1) * lineHeight)
+    End Function
+
     Private Sub ShowRealnamePrompt()
         _currentStep = 2
 
@@ -246,11 +256,8 @@ Public Class FormRenameCustomer
 
         _lblContent.Text = sb.ToString()
 
-        Dim graphics = Me.CreateGraphics()
-        Dim textSize = graphics.MeasureString(sb.ToString(), _lblContent.Font)
-        graphics.Dispose()
-
-        _txtNewRealname.Location = New Point(20 + CInt(textSize.Width) - 150, 20 + CInt(textSize.Height) - 25)
+        _txtNewRealname.Location = InlineInputLocation(sb.ToString())
+        _txtNewRealname.Width = 300
         _txtNewRealname.Visible = True
         _txtNewRealname.Text = ""
         _txtNewRealname.Focus()
