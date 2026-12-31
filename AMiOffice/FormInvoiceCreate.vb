@@ -2159,7 +2159,9 @@ Public Class FormInvoiceCreate
     Private Sub ProcessInvoiceUpdateConfirm(value As String)
         Select Case value.Trim().ToUpperInvariant()
             Case "Y"
-                BeginUpdateInvoiceRecords()
+                ' DOS INVOICE.TXT 2340 -> 4170: U still asks UPDATE RECORDS (Y)es (N)o (R)e-print before updating.
+                _step = EntryStep.InvoicePostPrint
+                ShowStep()
             Case "N"
                 _step = EntryStep.InvoiceReview
                 ShowStep()
