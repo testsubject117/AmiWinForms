@@ -312,23 +312,20 @@ Module Program
 
     Private Sub TestInvoiceReviewActionGate()
         Dim gate As New InvoiceReviewActionGate()
-        Check(gate.BeginAction(InvoiceReviewAction.PrintAndUpdate, 10.99D),
-              "Print/update requires acknowledgment for an unusual low total.")
-        Check(gate.PendingAction = InvoiceReviewAction.PrintAndUpdate,
-              "The unusual-total gate preserves the pending print/update action.")
-        gate.Cancel()
-        Check(gate.PendingAction = InvoiceReviewAction.None,
-              "Canceling unusual-total confirmation clears the pending action.")
-
-        Check(gate.BeginAction(InvoiceReviewAction.UpdateOnly, 501D),
-              "Update-only requires acknowledgment for an unusual high total.")
-        gate.Acknowledge(501D)
-        Check(Not gate.BeginAction(InvoiceReviewAction.PrintAndUpdate, 501D),
-              "Acknowledgment is reused when switching D/U actions at the same total.")
-        Check(gate.BeginAction(InvoiceReviewAction.UpdateOnly, 502D),
-              "Changing an unusual total requires a fresh acknowledgment.")
-        Check(Not gate.BeginAction(InvoiceReviewAction.UpdateOnly, 500D),
-              "Normal totals bypass unusual-total confirmation.")
+        Check(Not gate.ShouldWarnBeforePrint(0D),
+              "Zero-dollar totals never raise the unusual-total warning.")
+        Check(gate.ShouldWarnBeforePrint(10.99D),
+              "The first print confirmation warns about an unusual low total.")
+        Check(Not gate.ShouldWarnBeforePrint(10.99D),
+              "The repeated print confirmation passes the warning through, like DOS TOTCHECK.")
+        Check(gate.ShouldWarnBeforePrint(10.99D),
+              "After a pass-through the unusual-total warning is armed again.")
+        Check(Not gate.ShouldWarnBeforePrint(500D),
+              "A normal total passes without warning and re-arms the gate.")
+        Check(gate.ShouldWarnBeforePrint(501D),
+              "An unusual high total warns on the first print confirmation.")
+        Check(Not gate.ShouldWarnBeforePrint(502D),
+              "DOS keeps TOTCHECK set after the warning even if the total changes before the next confirmation.")
     End Sub
 
     Private Sub TestInvoicePrintLayout()

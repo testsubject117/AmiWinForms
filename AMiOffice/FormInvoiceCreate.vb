@@ -73,7 +73,6 @@ Public Class FormInvoiceCreate
         InvoicePrintConfirm
         InvoicePostPrint
         InvoiceUpdateConfirm
-        InvoiceUnusualTotalConfirm
         InvoiceOverwriteConfirm
         InvoiceQuitConfirm
     End Enum
@@ -127,6 +126,7 @@ Public Class FormInvoiceCreate
     Private _invoiceBodyEditRow As Integer
     Private _invoiceAcceptanceSlot As Integer
     Private ReadOnly _reviewActionGate As New InvoiceReviewActionGate()
+    Private _showUnusualTotalWarning As Boolean
     Private _overwriteExistingCompany As String = ""
 
     Private Shared ReadOnly InvoiceShopCardFieldLabels As New List(Of String()) From {
@@ -323,10 +323,6 @@ Public Class FormInvoiceCreate
             e.SuppressKeyPress = True
             e.Handled = True
             ProcessInvoiceUpdateConfirm(e.KeyCode.ToString())
-        ElseIf _step = EntryStep.InvoiceUnusualTotalConfirm AndAlso (e.KeyCode = Keys.Y OrElse e.KeyCode = Keys.N) Then
-            e.SuppressKeyPress = True
-            e.Handled = True
-            ProcessInvoiceUnusualTotalConfirm(e.KeyCode.ToString())
         ElseIf _step = EntryStep.InvoiceQuitConfirm AndAlso (e.KeyCode = Keys.Y OrElse e.KeyCode = Keys.N) Then
             e.SuppressKeyPress = True
             e.Handled = True
@@ -504,14 +500,14 @@ Public Class FormInvoiceCreate
             Case EntryStep.InvoiceCertifiedInspector
                 ShowCertifiedInspector()
             Case EntryStep.InvoicePrintConfirm
+                If _showUnusualTotalWarning Then
+                    lblTranscript.Text = "W A R N I N G --- The total is unusual $ " & _draft.Total.ToString("0.##", Globalization.CultureInfo.InvariantCulture)
+                End If
                 lblPrompt.Text = "Are you sure you want to print out the invoice (Y/N)"
             Case EntryStep.InvoicePostPrint
                 lblPrompt.Text = "UPDATE RECORDS (Y)es  (N)o  (R)e-print invoice ?"
             Case EntryStep.InvoiceUpdateConfirm
                 lblPrompt.Text = "Are you sure you want to JUST Update Records (Y/N)"
-            Case EntryStep.InvoiceUnusualTotalConfirm
-                lblTranscript.Text = "W A R N I N G --- The total is unusual " & _draft.Total.ToString("C2")
-                lblPrompt.Text = "Continue anyway (Y/N)?"
             Case EntryStep.InvoiceOverwriteConfirm
                 lblTranscript.Text = "The ledger already has " & _overwriteExistingCompany &
                                      " under Invoice #" & _draft.InvoiceNumber.ToString() & Environment.NewLine &
@@ -725,8 +721,6 @@ Public Class FormInvoiceCreate
                 ProcessInvoicePostPrint(value)
             Case EntryStep.InvoiceUpdateConfirm
                 ProcessInvoiceUpdateConfirm(value)
-            Case EntryStep.InvoiceUnusualTotalConfirm
-                ProcessInvoiceUnusualTotalConfirm(value)
             Case EntryStep.InvoiceOverwriteConfirm
                 ProcessInvoiceOverwriteConfirm(value)
             Case EntryStep.InvoiceQuitConfirm
@@ -2091,9 +2085,12 @@ Public Class FormInvoiceCreate
                 _step = EntryStep.InvoiceCertifiedInspector
                 ShowStep()
             Case "D"
-                BeginInvoiceReviewAction(InvoiceReviewAction.PrintAndUpdate)
+                _showUnusualTotalWarning = False
+                _step = EntryStep.InvoicePrintConfirm
+                ShowStep()
             Case "U"
-                BeginInvoiceReviewAction(InvoiceReviewAction.UpdateOnly)
+                _step = EntryStep.InvoiceUpdateConfirm
+                ShowStep()
             Case Else
                 Dim cardIndex As Integer
                 If InvoiceReviewCardSelection.TryGetCardIndex(value, _draft.Cards.Count, cardIndex) Then
@@ -2119,45 +2116,15 @@ Public Class FormInvoiceCreate
         End Select
     End Sub
 
-    Private Sub BeginInvoiceReviewAction(action As InvoiceReviewAction)
-        If _reviewActionGate.BeginAction(action, _draft.Total) Then
-            _step = EntryStep.InvoiceUnusualTotalConfirm
-        Else
-            ContinueInvoiceReviewAction()
-            Return
-        End If
-        ShowStep()
-    End Sub
-
-    Private Sub ProcessInvoiceUnusualTotalConfirm(value As String)
-        Select Case value.Trim().ToUpperInvariant()
-            Case "Y"
-                _reviewActionGate.Acknowledge(_draft.Total)
-                ContinueInvoiceReviewAction()
-            Case "N"
-                _reviewActionGate.Cancel()
-                _step = EntryStep.InvoiceReview
-                ShowStep()
-            Case Else
-                System.Media.SystemSounds.Beep.Play()
-        End Select
-    End Sub
-
-    Private Sub ContinueInvoiceReviewAction()
-        Select Case _reviewActionGate.PendingAction
-            Case InvoiceReviewAction.PrintAndUpdate
-                _step = EntryStep.InvoicePrintConfirm
-            Case InvoiceReviewAction.UpdateOnly
-                _step = EntryStep.InvoiceUpdateConfirm
-            Case Else
-                _step = EntryStep.InvoiceReview
-        End Select
-        ShowStep()
-    End Sub
-
     Private Sub ProcessInvoicePrintConfirm(value As String)
         Select Case value.Trim().ToUpperInvariant()
             Case "Y"
+                If _reviewActionGate.ShouldWarnBeforePrint(_draft.Total) Then
+                    _showUnusualTotalWarning = True
+                    ShowStep()
+                    Return
+                End If
+                _showUnusualTotalWarning = False
                 If PrintInvoice() Then
                     _step = EntryStep.InvoicePostPrint
                 Else
