@@ -184,10 +184,10 @@ Public Class FormBatchPriceIncrease
 
             Using reader As New StreamReader(realnameFile)
                 While Not reader.EndOfStream
-                    Dim filename = reader.ReadLine()?.Trim()
-                    Dim realname = reader.ReadLine()?.Trim()
+                    Dim filename = reader.ReadLine()?.Trim().Trim(""""c)
+                    Dim realname = reader.ReadLine()?.Trim().Trim(""""c)
 
-                    If Not String.IsNullOrEmpty(filename) AndAlso Not String.IsNullOrEmpty(realname) Then
+                    If Not String.IsNullOrEmpty(filename) AndAlso Not String.IsNullOrEmpty(realname) AndAlso filename(0) <> ChrW(&H1A) Then
                         ' Strip .PRC extension if present
                         If filename.EndsWith(".PRC", StringComparison.OrdinalIgnoreCase) Then
                             filename = filename.Substring(0, filename.Length - 4)
@@ -289,14 +289,20 @@ Public Class FormBatchPriceIncrease
 
             ' Apply increases
             Dim successCount = 0
+            Dim failed As New List(Of String)()
             For Each item In toProcess
                 If ApplyIncreaseToCustomer(item.Item1, item.Item3) Then
                     successCount += 1
+                Else
+                    failed.Add(item.Item2)
                 End If
             Next
 
-            DosMessageBox.Show(Me, $"Successfully increased prices for {successCount} of {toProcess.Count} customers.",
-                           "Complete", MessageBoxButtons.OK)
+            Dim doneMsg = $"Successfully increased prices for {successCount} of {toProcess.Count} customers."
+            If failed.Count > 0 Then
+                doneMsg &= Environment.NewLine & Environment.NewLine & "NOT changed (file missing or unreadable): " & String.Join(", ", failed.Take(10))
+            End If
+            DosMessageBox.Show(Me, doneMsg, "Complete", MessageBoxButtons.OK)
 
             Me.DialogResult = DialogResult.OK
             Me.Close()
@@ -314,43 +320,9 @@ Public Class FormBatchPriceIncrease
     Private Function ApplyIncreaseToCustomer(filename As String, percent As Decimal) As Boolean
         Try
             Dim prcFile = Path.Combine(LegacyDataPaths.BaseDataDir, "PRC", filename & ".PRC")
-            If Not File.Exists(prcFile) Then Return False
-
-            Dim procedures As New List(Of ProcedureItem)
-
-            ' Read existing procedures
-            Using reader As New StreamReader(prcFile)
-                While Not reader.EndOfStream
-                    Dim line = reader.ReadLine()
-                    If String.IsNullOrEmpty(line) Then Continue While
-
-                    Dim parts = line.Split("|"c)
-                    If parts.Length < 5 Then Continue While
-
-                    Dim proc As New ProcedureItem With {
-                        .ProcedureName = parts(0).Trim(),
-                        .EffectiveDate = parts(1).Trim(),
-                        .MinCharge = Decimal.Parse(parts(2)),
-                        .Price = Decimal.Parse(parts(3)),
-                        .PriceType = parts(4).Trim()
-                    }
-
-                    ' Apply percentage increase
-                    proc.MinCharge = proc.MinCharge * (1 + (percent / 100))
-                    proc.Price = proc.Price * (1 + (percent / 100))
-
-                    procedures.Add(proc)
-                End While
-            End Using
-
-            ' Write back updated procedures
-            Using writer As New StreamWriter(prcFile, False)
-                For Each proc In procedures
-                    writer.WriteLine($"{proc.ProcedureName}|{proc.EffectiveDate}|{proc.MinCharge:F2}|{proc.Price:F2}|{proc.PriceType}")
-                Next
-            End Using
-
-            Return True
+            ' DOS 3060-3080: only the price goes up; minimum charge stays; date becomes today
+            Dim todayText = DateTime.Today.ToString("MM-dd-yyyy", Globalization.CultureInfo.InvariantCulture)
+            Return PriceListRules.IncreasePrices(prcFile, percent, todayText) >= 0
         Catch ex As Exception
             Debug.WriteLine($"Error increasing prices for {filename}: {ex.Message}")
             Return False

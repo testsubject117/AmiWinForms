@@ -155,9 +155,59 @@ Public NotInheritable Class PriceListRules
                FormatDosNumber(minCharge) & "," & FormatDosNumber(price) & "," & Quote(priceType)
     End Function
 
+    ' PLIST.ASC 3060-3080 (option K): price = price + price * percent / 100, minimum charge unchanged,
+    ' effective date set to today. Returns the record count, or -1 (file untouched) if any line is unreadable.
+    Public Shared Function IncreasePrices(prcPath As String, percent As Decimal, dateText As String) As Integer
+        If Not File.Exists(prcPath) Then Return -1
+        Dim existing As Byte() = File.ReadAllBytes(prcPath)
+        Dim hadMarker As Boolean = existing.Length > 0 AndAlso existing(existing.Length - 1) = DosEofMarker
+        Dim text As String = Encoding.Latin1.GetString(existing, 0, If(hadMarker, existing.Length - 1, existing.Length))
+
+        Dim output As New StringBuilder()
+        Dim count As Integer = 0
+        For Each line As String In text.Split({vbCrLf, vbLf}, StringSplitOptions.None)
+            If String.IsNullOrWhiteSpace(line) Then Continue For
+            Dim fields As List(Of String) = SplitWriteLine(line)
+            Dim minCharge, price As Decimal
+            If fields.Count < 5 OrElse
+               Not Decimal.TryParse(fields(2), Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, minCharge) OrElse
+               Not Decimal.TryParse(fields(3), Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture, price) Then
+                Return -1
+            End If
+            Dim newPrice As Decimal = price + price * (percent / 100D)
+            output.Append(FormatPriceListRecord(fields(0), dateText, minCharge, newPrice, fields(4))).Append(vbCrLf)
+            count += 1
+        Next
+
+        Dim bytes As New List(Of Byte)(Encoding.Latin1.GetBytes(output.ToString()))
+        If hadMarker Then bytes.Add(DosEofMarker)
+        Dim tempPath As String = prcPath & ".TMP"
+        File.WriteAllBytes(tempPath, bytes.ToArray())
+        File.Move(tempPath, prcPath, True)
+        Return count
+    End Function
+
+    Private Shared Function SplitWriteLine(line As String) As List(Of String)
+        Dim fields As New List(Of String)()
+        Dim current As New StringBuilder()
+        Dim inQuotes As Boolean = False
+        For Each c As Char In line
+            If c = """"c Then
+                inQuotes = Not inQuotes
+            ElseIf c = ","c AndAlso Not inQuotes Then
+                fields.Add(current.ToString().Trim())
+                current.Clear()
+            Else
+                current.Append(c)
+            End If
+        Next
+        fields.Add(current.ToString().Trim())
+        Return fields
+    End Function
+
     ' GW-BASIC WRITE# style: no trailing zeros and no leading zero (.25, 55, 0).
     Public Shared Function FormatDosNumber(value As Decimal) As String
-        Dim s As String = value.ToString("0.####", Globalization.CultureInfo.InvariantCulture)
+        Dim s As String = value.ToString("0.######", Globalization.CultureInfo.InvariantCulture)
         If s.StartsWith("0.", StringComparison.Ordinal) Then s = s.Substring(1)
         Return s
     End Function

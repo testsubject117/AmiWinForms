@@ -105,6 +105,22 @@ Friend Module PriceListChecks
             Check(real = """3VFASTEN.PRC""" & vbCrLf & """3V FASTENERS""" & vbCrLf & """NEWCUST.PRC""" & vbCrLf & """NEW CUSTOMER INC""" & vbCrLf & ChrW(&H1A), "REALNAME.DAT gets filename and real name before the marker.")
             Dim pls As String = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "CUSTOMER.PLS")))
             Check(pls = """NEWCUST""" & vbCrLf & ChrW(&H1A), "CUSTOMER.PLS holds the new customer.")
+
+            ' Option K: price up by percent, min charge and procedure unchanged, date = today, marker kept
+            Dim inc As String = Path.Combine(dir, "INC.PRC")
+            File.WriteAllBytes(inc, Encoding.Latin1.GetBytes("""PASS-CA61473-001"",""09-27-2012"",55,.2,""/EA""" & vbCrLf & """ZINC"",""01-02-2015"",30,10,""/LB""" & vbCrLf).Concat(marker).ToArray())
+            Check(PriceListRules.IncreasePrices(inc, 5D, "12-31-2026") = 2, "Increase reports two records.")
+            Dim incText As String = Encoding.Latin1.GetString(File.ReadAllBytes(inc))
+            Check(incText = """PASS-CA61473-001"",""12-31-2026"",55,.21,""/EA""" & vbCrLf & """ZINC"",""12-31-2026"",30,10.5,""/LB""" & vbCrLf & ChrW(&H1A), "Increase changes only price and date and keeps the marker.")
+            Check(Not File.Exists(inc & ".TMP"), "Temp file is cleaned up.")
+
+            ' Unreadable file must be left exactly as it was
+            Dim bad As String = Path.Combine(dir, "BAD.PRC")
+            Dim badBytes As Byte() = Encoding.Latin1.GetBytes("PASS|09-27-2012|55|.2|/EA" & vbCrLf)
+            File.WriteAllBytes(bad, badBytes)
+            Check(PriceListRules.IncreasePrices(bad, 5D, "12-31-2026") = -1, "Unreadable file is refused.")
+            Check(File.ReadAllBytes(bad).SequenceEqual(badBytes), "Unreadable file is not modified.")
+            Check(PriceListRules.IncreasePrices(Path.Combine(dir, "NONE.PRC"), 5D, "12-31-2026") = -1, "Missing file is refused.")
         Finally
             Directory.Delete(dir, True)
         End Try

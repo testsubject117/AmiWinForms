@@ -105,8 +105,8 @@ Public Class FormRenameCustomer
 
             Using reader As New StreamReader(realnameFile)
                 While Not reader.EndOfStream
-                    Dim filename = reader.ReadLine()?.Trim()
-                    Dim realname = reader.ReadLine()?.Trim()
+                    Dim filename = reader.ReadLine()?.Trim().Trim(""""c)
+                    Dim realname = reader.ReadLine()?.Trim().Trim(""""c)
 
                     If Not String.IsNullOrEmpty(filename) Then
                         ' Strip .PRC if present
@@ -371,18 +371,18 @@ Public Class FormRenameCustomer
                     Dim filename = reader.ReadLine()?.Trim()
                     Dim realname = reader.ReadLine()?.Trim()
 
-                    If Not String.IsNullOrEmpty(filename) Then
-                        ' Strip .PRC if present for comparison
-                        Dim cleanFilename = filename
+                    If Not String.IsNullOrEmpty(filename) AndAlso filename(0) <> ChrW(&H1A) Then
+                        ' Strip quotes and .PRC for comparison; unchanged entries keep their original text
+                        Dim cleanFilename = filename.Trim(""""c)
                         If cleanFilename.EndsWith(".PRC", StringComparison.OrdinalIgnoreCase) Then
                             cleanFilename = cleanFilename.Substring(0, cleanFilename.Length - 4)
                         End If
 
-                        ' Replace old entry with new
+                        ' Replace old entry with new (DOS format: both values in quotes)
                         If cleanFilename.Equals(_oldFilename, StringComparison.OrdinalIgnoreCase) Then
-                            entries.Add(Tuple.Create(_newFilename & ".PRC", _newRealname))
+                            entries.Add(Tuple.Create("""" & _newFilename & ".PRC""", """" & _newRealname & """"))
                         Else
-                            entries.Add(Tuple.Create(filename, realname))
+                            entries.Add(Tuple.Create(filename, If(realname, "")))
                         End If
                     End If
                 End While
@@ -394,12 +394,13 @@ Public Class FormRenameCustomer
             File.Copy(realnameFile, backupFile, True)
         End If
 
-        ' Write back
-        Using writer As New StreamWriter(realnameFile, False)
+        ' Write back, ending with the DOS Ctrl-Z marker
+        Using writer As New StreamWriter(realnameFile, False, System.Text.Encoding.Latin1)
             For Each entry In entries
                 writer.WriteLine(entry.Item1)
                 writer.WriteLine(entry.Item2)
             Next
+            writer.Write(ChrW(&H1A))
         End Using
     End Sub
 End Class
