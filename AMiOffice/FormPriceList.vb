@@ -147,16 +147,10 @@ Public Class FormPriceList
 
     Private Sub LoadLastCustomer()
         Try
-            Dim customerFile = Path.Combine(LegacyDataPaths.BaseDataDir, "CUSTOMER.PLS")
-            If File.Exists(customerFile) Then
-                Dim content = File.ReadAllText(customerFile).Trim()
-                If content.StartsWith("""") AndAlso content.EndsWith("""") Then
-                    content = content.Substring(1, content.Length - 2)
-                End If
-                If Not String.IsNullOrEmpty(content) Then
-                    _currentCustomer = content
-                    _priceListFile = Path.Combine(LegacyDataPaths.BaseDataDir, "PRC", _currentCustomer + ".PRC")
-                End If
+            Dim content = PriceListRules.ReadLastCustomer(LegacyDataPaths.BaseDataDir)
+            If Not String.IsNullOrEmpty(content) Then
+                _currentCustomer = content
+                _priceListFile = Path.Combine(LegacyDataPaths.BaseDataDir, "PRC", _currentCustomer + ".PRC")
             End If
         Catch
             ' Ignore errors

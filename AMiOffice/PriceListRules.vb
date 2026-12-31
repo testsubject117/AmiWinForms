@@ -145,6 +145,15 @@ Public NotInheritable Class PriceListRules
         SaveLastCustomer(dataDir, customerName)
     End Sub
 
+    ' CUSTOMER.PLS is "NAME", CRLF, Ctrl-Z. String.Trim does not remove Ctrl-Z, so strip it explicitly.
+    Public Shared Function ReadLastCustomer(dataDir As String) As String
+        Dim path As String = System.IO.Path.Combine(dataDir, "CUSTOMER.PLS")
+        If Not File.Exists(path) Then Return ""
+        Dim text As String = Encoding.Latin1.GetString(File.ReadAllBytes(path))
+        Dim firstLine As String = text.Split({vbCr, vbLf, ChrW(&H1A)}, StringSplitOptions.None)(0)
+        Return firstLine.Trim().Trim(""""c).Trim()
+    End Function
+
     Public Shared Sub SaveLastCustomer(dataDir As String, customerName As String)
         File.WriteAllText(System.IO.Path.Combine(dataDir, "CUSTOMER.PLS"), Quote(customerName) & vbCrLf & ChrW(&H1A), Encoding.Latin1)
     End Sub

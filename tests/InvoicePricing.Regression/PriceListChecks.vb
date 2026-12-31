@@ -105,6 +105,11 @@ Friend Module PriceListChecks
             Check(real = """3VFASTEN.PRC""" & vbCrLf & """3V FASTENERS""" & vbCrLf & """NEWCUST.PRC""" & vbCrLf & """NEW CUSTOMER INC""" & vbCrLf & ChrW(&H1A), "REALNAME.DAT gets filename and real name before the marker.")
             Dim pls As String = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(dir, "CUSTOMER.PLS")))
             Check(pls = """NEWCUST""" & vbCrLf & ChrW(&H1A), "CUSTOMER.PLS holds the new customer.")
+            Check(PriceListRules.ReadLastCustomer(dir) = "NEWCUST", "Last customer reads back without quotes or Ctrl-Z.")
+            File.WriteAllText(Path.Combine(dir, "CUSTOMER.PLS"), """A&B""", Encoding.Latin1)
+            Check(PriceListRules.ReadLastCustomer(dir) = "A&B", "Last customer reads without trailing newline or marker.")
+            File.Delete(Path.Combine(dir, "CUSTOMER.PLS"))
+            Check(PriceListRules.ReadLastCustomer(dir) = "", "Missing CUSTOMER.PLS gives an empty name.")
 
             ' Option K: price up by percent, min charge and procedure unchanged, date = today, marker kept
             Dim inc As String = Path.Combine(dir, "INC.PRC")
