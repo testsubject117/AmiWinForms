@@ -102,6 +102,9 @@ Public Class FormPriceListAdd
 
         AddHandler Me.KeyDown, AddressOf Form_KeyDown
         AddHandler _txtInput.KeyDown, AddressOf Input_KeyDown
+        ' The read-only display and the window itself must never keep keyboard focus while a prompt is waiting
+        AddHandler _rtbDisplay.Enter, Sub() RestoreInputFocus()
+        AddHandler Me.Activated, Sub() RestoreInputFocus()
         AddHandler Me.Shown, Sub() Me.BeginInvoke(New Action(Sub() ShowInitialMenu()))
     End Sub
 
@@ -534,6 +537,11 @@ Public Class FormPriceListAdd
         _txtInput.Visible = True
         _txtInput.Clear()
         _txtInput.Focus()
+        If Me.IsHandleCreated Then Me.BeginInvoke(New Action(AddressOf RestoreInputFocus))
+    End Sub
+
+    Private Sub RestoreInputFocus()
+        If _txtInput.Visible AndAlso Not _txtInput.Focused Then _txtInput.Focus()
     End Sub
 
     Private Function LoadProcedures() As Boolean
