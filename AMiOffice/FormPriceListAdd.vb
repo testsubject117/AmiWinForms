@@ -113,27 +113,11 @@ Public Class FormPriceListAdd
 
     Private Sub LoadStandardProcedures()
         Try
-            Dim procFile = Path.Combine(LegacyDataPaths.BaseDataDir, "Word", "PROCDURE.DOC")
-            If File.Exists(procFile) Then
-                Using reader As New StreamReader(procFile)
-                    While Not reader.EndOfStream
-                        Dim line = reader.ReadLine()
-                        If String.IsNullOrWhiteSpace(line) Then Continue While
-
-                        ' Parse: "PROCEDURE",mincharge
-                        Dim parts = line.Split(","c)
-                        If parts.Length >= 1 Then
-                            Dim proc = parts(0).Trim().Trim(""""c)
-                            If Not String.IsNullOrEmpty(proc) Then
-                                _standardProcedures.Add(proc.ToUpperInvariant())
-                            End If
-                        End If
-                    End While
-                End Using
-            End If
+            ' PLIST.ASC 110-130: the standard list is PROCDURE.DAT in the data root
+            _standardProcedures.AddRange(PriceListRules.LoadStandardProcedures(LegacyDataPaths.BaseDataDir))
         Catch ex As Exception
             ' Continue without standard procedures list
-            Debug.WriteLine("Could not load PROCDURE.DOC: " & ex.Message)
+            Debug.WriteLine("Could not load PROCDURE.DAT: " & ex.Message)
         End Try
     End Sub
 
@@ -278,24 +262,12 @@ Public Class FormPriceListAdd
                     Return
                 End If
 
-                Dim procName = input.ToUpperInvariant()
-
-                ' Validate
-                If procName.Length > 27 Then
-                    MessageBox.Show("Procedure name cannot exceed 27 characters.", "Too Long",
-                                   MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                    _txtInput.Clear()
-                    Return
-                End If
-                If procName.Contains(""""c) Then
-                    MessageBox.Show("Please don't use quotes in the procedure name.", "Invalid",
-                                   MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                    _txtInput.Clear()
-                    Return
-                End If
-                If procName.Contains("--") Then
-                    MessageBox.Show("Please don't use double dashes in the procedure name.", "Invalid",
-                                   MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                ' PLIST.ASC 690-760: length, quotes, double dash, leading-dash continuation, first character
+                Dim nameError As String = Nothing
+                Dim procName As String = PriceListRules.ResolveProcedureName(input, _lastProcedure, nameError)
+                If procName Is Nothing Then
+                    System.Media.SystemSounds.Beep.Play()
+                    MessageBox.Show(nameError, "Invalid", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                     _txtInput.Clear()
                     Return
                 End If
@@ -361,19 +333,7 @@ Public Class FormPriceListAdd
 
     Private Sub ValidateAndConfirm()
         ' Check if procedure is standard
-        Dim isStandard = False
-        Dim procBase = _tempProcedure
-
-        If _tempProcedure.Contains("-") Then
-            procBase = _tempProcedure.Substring(0, _tempProcedure.IndexOf("-"))
-        End If
-
-        For Each stdProc In _standardProcedures
-            If procBase.StartsWith(stdProc) OrElse stdProc.StartsWith(procBase) Then
-                isStandard = True
-                Exit For
-            End If
-        Next
+        Dim isStandard = PriceListRules.IsStandardProcedure(_tempProcedure, _standardProcedures)
 
         If Not isStandard Then
             ShowNonStandardWarning()
@@ -400,7 +360,7 @@ Public Class FormPriceListAdd
         AppendColoredLine("Possible Correct Procedures:", Color.Black, Color.FromArgb(170, 170, 170))
         Dim firstLetter = _tempProcedure.Substring(0, 1)
         Dim shown = False
-        For Each proc In _standardProcedures.Where(Function(p) p.StartsWith(firstLetter)).Take(10)
+        For Each proc In _standardProcedures.Where(Function(p) p.StartsWith(firstLetter)).Take(30)
             Append(proc & "    ")
             shown = True
         Next
@@ -426,11 +386,8 @@ Public Class FormPriceListAdd
 
     Private Sub AddToStandardProcedures()
         Try
-            Dim procFile = Path.Combine(LegacyDataPaths.BaseDataDir, "Word", "PROCDURE.DOC")
-            Using writer As New StreamWriter(procFile, True)
-                writer.WriteLine("""" & _tempProcedure & """,0")
-            End Using
-            _standardProcedures.Add(_tempProcedure)
+            PriceListRules.AppendStandardProcedure(LegacyDataPaths.BaseDataDir, _tempProcedure)
+            _standardProcedures.Add(PriceListRules.StandardCoreName(_tempProcedure))
         Catch ex As Exception
             MessageBox.Show("Error adding to standard procedures: " & ex.Message, "Error",
                            MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -462,10 +419,17 @@ Public Class FormPriceListAdd
         Try
             Dim effDate = DateTime.Now.ToString("MM-dd-yyyy")
 
-            Using writer As New StreamWriter(_priceListFile, True)
-                writer.WriteLine("""" & _tempProcedure & """,""" & effDate & """," &
-                               _minCharge.ToString("F4") & "," & _tempPrice.ToString("F4") & ",""" & _tempPriceType & """")
-            End Using
+            ' PLIST.ASC 1120-1130: a missing price list means a brand new customer
+            If Not File.Exists(_priceListFile) Then
+                If Not RunNewCustomerFlow() Then
+                    Me.DialogResult = DialogResult.Cancel
+                    Me.Close()
+                    Return
+                End If
+            End If
+
+            PriceListRules.AppendDosLines(_priceListFile,
+                {PriceListRules.FormatPriceListRecord(_tempProcedure, effDate, _minCharge, _tempPrice, _tempPriceType)})
 
             ' Update last values for next loop
             _lastProcedure = _tempProcedure
@@ -485,6 +449,53 @@ Public Class FormPriceListAdd
                            MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
     End Sub
+
+    ' PLIST.ASC 1900-2060: brand new customer, real name, derived filename, REALNAME.DAT
+    Private Function RunNewCustomerFlow() As Boolean
+        If DosMessageBox.Show(Me, "Is " & _customer & " a brand new Customer to be added (Y/N) ?",
+                              "New Customer", MessageBoxButtons.YesNo) <> DialogResult.Yes Then
+            Return False
+        End If
+
+        Dim realName As String = ""
+        Do
+            If Not DosInputDialog.Prompt(Me, "Please enter the real name for " & _customer, "New Customer", realName) Then Return False
+            If realName.Length = 0 Then Continue Do
+            If DosMessageBox.Show(Me, "Is " & realName & " the real name for " & _customer & " (Y/N)",
+                                  "New Customer", MessageBoxButtons.YesNo) = DialogResult.Yes Then Exit Do
+        Loop
+
+        Dim dataDir As String = LegacyDataPaths.BaseDataDir
+        Dim prcDir As String = Path.GetDirectoryName(_priceListFile)
+        Dim derived As String = PriceListRules.DeriveFileName(realName)
+        Dim finalName As String = _customer
+        If derived.Length > 0 AndAlso derived <> _customer AndAlso PriceListRules.ValidateCustomerName(derived) Is Nothing _
+           AndAlso Not File.Exists(Path.Combine(prcDir, derived & ".PRC")) Then
+            If DosMessageBox.Show(Me, "Do you want to change " & _customer & " to " & derived & " (Y/N)",
+                                  "New Customer", MessageBoxButtons.YesNo) = DialogResult.Yes Then
+                finalName = derived
+            End If
+        End If
+
+        Directory.CreateDirectory(prcDir)
+        _customer = finalName
+        _priceListFile = Path.Combine(prcDir, finalName & ".PRC")
+        Me.Text = "Add Procedure - " & _customer
+        PriceListRules.RegisterNewCustomer(dataDir, _customer, realName)
+        Return True
+    End Function
+
+    Public ReadOnly Property CustomerName As String
+        Get
+            Return _customer
+        End Get
+    End Property
+
+    Public ReadOnly Property PriceListFile As String
+        Get
+            Return _priceListFile
+        End Get
+    End Property
 
     Private Sub AppendLine(text As String)
         _rtbDisplay.AppendText(text & vbCrLf)
@@ -528,17 +539,10 @@ Public Class FormPriceListAdd
     Private Function LoadProcedures() As Boolean
         _procedures.Clear()
 
+        ' PLIST.ASC 1810: missing file is reported, not silently created
         If Not File.Exists(_priceListFile) Then
-            ' Create empty price list file
-            Try
-                Directory.CreateDirectory(Path.GetDirectoryName(_priceListFile))
-                File.WriteAllText(_priceListFile, "")
-                Return True
-            Catch ex As Exception
-                MessageBox.Show("Error creating price list: " & ex.Message, "Error",
-                               MessageBoxButtons.OK, MessageBoxIcon.Error)
-                Return False
-            End Try
+            DosMessageBox.Show(Me, _customer & " Does not exist!  Hit [RETURN] and use option (E)", "Not Found", MessageBoxButtons.OK)
+            Return False
         End If
 
         Try

@@ -263,18 +263,18 @@ Public Class FormPriceList
         ' Validate customer name
         If input.Length > 8 Then input = input.Substring(0, 8)
 
-        ' Basic validation
-        If Not System.Text.RegularExpressions.Regex.IsMatch(input, "^[A-Z0-9]+$") Then
-            MessageBox.Show("Customer name must contain only letters and numbers (no spaces, periods, or dashes).",
-                           "Invalid Name", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        Dim nameError As String = PriceListRules.ValidateCustomerName(input)
+        If nameError IsNot Nothing Then
+            MessageBox.Show(nameError, "Invalid Name", MessageBoxButtons.OK, MessageBoxIcon.Warning)
             _txtCustomerName.Clear()
             _txtCustomerName.Focus()
             Return
         End If
 
-        ' Check if customer file exists
+        ' PLIST.ASC 261: only names longer than one character must already exist; a one-character
+        ' name goes through so a brand new customer can be added from option C.
         Dim testFile = Path.Combine(LegacyDataPaths.BaseDataDir, "PRC", input + ".PRC")
-        If Not File.Exists(testFile) Then
+        If input.Length > 1 AndAlso Not File.Exists(testFile) Then
             ' Customer not found - show possible matches (DOS behavior)
             ShowPossibleCustomers(input)
             Return
@@ -285,9 +285,8 @@ Public Class FormPriceList
 
         ' Save last customer
         Try
-            Dim customerFile = Path.Combine(LegacyDataPaths.BaseDataDir, "CUSTOMER.PLS")
-            Directory.CreateDirectory(Path.GetDirectoryName(customerFile))
-            File.WriteAllText(customerFile, """" & _currentCustomer & """")
+            Directory.CreateDirectory(LegacyDataPaths.BaseDataDir)
+            PriceListRules.SaveLastCustomer(LegacyDataPaths.BaseDataDir, _currentCustomer)
         Catch
             ' Ignore errors
         End Try
@@ -620,7 +619,16 @@ Public Class FormPriceList
     Private Sub AddProcedure()
         Using frm As New FormPriceListAdd()
             frm.SetCustomer(_currentCustomer, _priceListFile)
-            If frm.ShowDialog(Me) = DialogResult.OK Then
+            Dim result = frm.ShowDialog(Me)
+
+            ' A new customer may have been registered under a derived filename
+            If Not String.Equals(_currentCustomer, frm.CustomerName, StringComparison.Ordinal) Then
+                _currentCustomer = frm.CustomerName
+                _priceListFile = frm.PriceListFile
+                ShowPriceListMenu()
+            End If
+
+            If result = DialogResult.OK Then
                 MessageBox.Show(_currentCustomer & " has been updated.", "Success",
                                MessageBoxButtons.OK, MessageBoxIcon.Information)
             End If
@@ -966,23 +974,8 @@ Public Class FormPriceList
         _procedures.Clear()
 
         If Not File.Exists(_priceListFile) Then
-            Dim result = MessageBox.Show(
-                _currentCustomer & " does not exist." & vbCrLf & vbCrLf &
-                "Is this a brand new customer to be added?",
-                "Customer Not Found", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
-
-            If result = DialogResult.Yes Then
-                ' Create empty price list file
-                Try
-                    Directory.CreateDirectory(Path.GetDirectoryName(_priceListFile))
-                    File.WriteAllText(_priceListFile, "")
-                    Return True
-                Catch ex As Exception
-                    MessageBox.Show("Error creating price list: " & ex.Message, "Error",
-                                   MessageBoxButtons.OK, MessageBoxIcon.Error)
-                    Return False
-                End Try
-            End If
+            ' PLIST.ASC 1810: report it; new customers are created from option C
+            DosMessageBox.Show(Me, _currentCustomer & " Does not exist!  Hit [RETURN] and use option (E)", "Not Found", MessageBoxButtons.OK)
             Return False
         End If
 

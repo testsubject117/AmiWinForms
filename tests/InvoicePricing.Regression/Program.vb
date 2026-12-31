@@ -13,6 +13,7 @@ Module Program
             For Each cultureName As String In {"en-US", "fr-FR"}
                 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName)
                 RunChecks()
+                checks += PriceListChecks.Run()
             Next
             Console.WriteLine("PASS: " & checks.ToString(CultureInfo.InvariantCulture) & " Invoice pricing regression checks. No production files were written.")
         Finally
