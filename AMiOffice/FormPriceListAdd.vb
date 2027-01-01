@@ -276,6 +276,7 @@ Public Class FormPriceListAdd
                 End If
 
                 _tempProcedure = procName
+                Append(input)
                 PromptForPrice()
 
             Case AddState.PromptPrice
@@ -291,6 +292,7 @@ Public Class FormPriceListAdd
                     End If
                     _tempPrice = p
                 End If
+                Append(input)
                 PromptForPriceType()
 
             Case AddState.PromptPriceType
@@ -308,6 +310,7 @@ Public Class FormPriceListAdd
 
             Case AddState.WaitingForConfirmation
                 If input.ToUpperInvariant() = "Y" Then
+                    Append(" " & input)
                     SaveProcedure()
                 ElseIf input.ToUpperInvariant() = "N" Then
                     PromptForProcedure()  ' Start over
@@ -443,7 +446,9 @@ Public Class FormPriceListAdd
             AppendLine("")
             AppendLine(_customer & " HAS BEEN UPDATED")
 
-            ' Loop back to procedure prompt (line 660 in DOS)
+            ' Repaint first so the message is visible during the pause
+            _txtInput.Visible = False
+            _rtbDisplay.Refresh()
             System.Threading.Thread.Sleep(1000)
             PromptForProcedure()
 
