@@ -22,6 +22,8 @@ Public Class FormRenameCustomer
     Private _txtPassword As TextBox
     Private _txtNewFilename As TextBox
     Private _txtNewRealname As TextBox
+    Private _activeInput As TextBox
+    Private _promptText As String = ""
     Private _currentStep As Integer = 0 ' 0=password, 1=filename, 2=realname, 3=confirm
 
     Public ReadOnly Property NewFilename As String
@@ -50,6 +52,7 @@ Public Class FormRenameCustomer
         ' Content label
         _lblContent = New Label()
         _lblContent.AutoSize = False
+        _lblContent.UseMnemonic = False
         _lblContent.Size = New Size(860, 400)
         _lblContent.Location = New Point(20, 20)
         _lblContent.Font = New Font("Consolas", 11.0F, FontStyle.Regular)
@@ -80,6 +83,7 @@ Public Class FormRenameCustomer
         _txtNewFilename.CharacterCasing = CharacterCasing.Upper
         _txtNewFilename.Visible = False
         AddHandler _txtNewFilename.KeyDown, AddressOf OnFilenameKeyDown
+        AddHandler _txtNewFilename.TextChanged, AddressOf OnInputTextChanged
         Me.Controls.Add(_txtNewFilename)
 
         ' New realname textbox
@@ -92,6 +96,7 @@ Public Class FormRenameCustomer
         _txtNewRealname.MaxLength = 40
         _txtNewRealname.Visible = False
         AddHandler _txtNewRealname.KeyDown, AddressOf OnRealnameKeyDown
+        AddHandler _txtNewRealname.TextChanged, AddressOf OnInputTextChanged
         Me.Controls.Add(_txtNewRealname)
 
         ' Start with password prompt
@@ -174,13 +179,24 @@ Public Class FormRenameCustomer
         sb.AppendLine()
         sb.Append($"Customers new filename [Enter = {_oldFilename}] ")
 
-        _lblContent.Text = sb.ToString()
-
-        _txtNewFilename.Location = InlineInputLocation(sb.ToString())
+        _promptText = sb.ToString()
+        _activeInput = _txtNewFilename
+        _txtNewFilename.Location = New Point(-1000, 0)
         _txtNewFilename.Width = 200
         _txtNewFilename.Visible = True
         _txtNewFilename.Text = ""
+        ShowTypedText()
         _txtNewFilename.Focus()
+    End Sub
+
+    ' The real textbox only captures keys; the typed text is drawn in the label so it is always visible
+    Private Sub OnInputTextChanged(sender As Object, e As EventArgs)
+        ShowTypedText()
+    End Sub
+
+    Private Sub ShowTypedText()
+        If _activeInput Is Nothing Then Return
+        _lblContent.Text = _promptText & _activeInput.Text & "_"
     End Sub
 
     Private Sub OnFilenameKeyDown(sender As Object, e As KeyEventArgs)
@@ -226,6 +242,7 @@ Public Class FormRenameCustomer
 
         _newFilename = input
         _txtNewFilename.Visible = False
+        _activeInput = Nothing
         ShowRealnamePrompt()
     End Sub
 
@@ -254,12 +271,13 @@ Public Class FormRenameCustomer
         sb.AppendLine()
         sb.Append($"Customers new realname [Enter = {_oldRealname}] ")
 
-        _lblContent.Text = sb.ToString()
-
-        _txtNewRealname.Location = InlineInputLocation(sb.ToString())
+        _promptText = sb.ToString()
+        _activeInput = _txtNewRealname
+        _txtNewRealname.Location = New Point(-1000, 0)
         _txtNewRealname.Width = 300
         _txtNewRealname.Visible = True
         _txtNewRealname.Text = ""
+        ShowTypedText()
         _txtNewRealname.Focus()
     End Sub
 
@@ -293,6 +311,7 @@ Public Class FormRenameCustomer
 
         _newRealname = input
         _txtNewRealname.Visible = False
+        _activeInput = Nothing
         ShowConfirmation()
     End Sub
 
